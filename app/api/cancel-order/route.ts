@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { CANCEL_WINDOW_HOURS, isCancelable } from "@/lib/constants";
+import { getCancellationWindows } from "@/lib/orders/cancellationWindows";
 import { cancelOrder, adminGraphQL } from "@/lib/shopify/admin";
 import { COUPON_CONFIG, generateCouponCode } from "@/lib/coupon-config";
 import {
@@ -171,6 +171,8 @@ export async function POST(request: Request) {
           processedAt
           email
           name
+          displayFulfillmentStatus
+          displayFinancialStatus
           cancelledAt
         }
       }`,
@@ -184,33 +186,14 @@ export async function POST(request: Request) {
     if (ownedOrder.cancelledAt) return NextResponse.json({ error: 'Order is already cancelled.' }, { status: 409 });
     const processedAt = ownedOrder.processedAt;
     if (!processedAt || !Number.isFinite(Date.parse(processedAt))) return NextResponse.json({ error: 'Order eligibility could not be verified.' }, { status: 503 });
-    if (processedAt) {
-      if (!isCancelable(processedAt)) {
-        return NextResponse.json(
-          { error: `The ${CANCEL_WINDOW_HOURS}-hour free cancellation window has passed.` },
-          { status: 403 }
-        );
-      }
+    const windows = await getCancellationWindows([{ id: shopify_order_id, processedAt }]);
+    const state = windows.get(shopify_order_id);
+    if (!state) return NextResponse.json({ error: "Order eligibility could not be verified." }, { status: 503 });
+    if (state.cancel_pending) return NextResponse.json({ status: "pending", message: "Cancellation is already being processed." }, { status: 202 });
+    if (ownedOrder.displayFulfillmentStatus !== "UNFULFILLED" || ["REFUNDED", "VOIDED", "PARTIALLY_REFUNDED"].includes(ownedOrder.displayFinancialStatus)) {
+      return NextResponse.json({ error: "Contact support about this order." }, { status: 409 });
     }
-
-    // Check for duplicate request
-    const { data: existing, error: lookupError } = await supabaseAdmin
-      .from("storefront_cancel_requests")
-      .select("id, status")
-      .eq("shopify_order_id", shopify_order_id)
-      .eq("customer_id", user.id)
-      .in("status", ["pending", "approved", "review_required", "refund_completed_cancel_pending"])
-      .maybeSingle();
-
-    if (lookupError) throw lookupError;
-    if (existing) {
-      const msg =
-        existing.status === "approved"
-          ? "This order has already been cancelled. Your refund is being processed."
-          : "Cancellation is already in progress. Please wait.";
-      return NextResponse.json({ error: msg }, { status: 409 });
-    }
-
+    // The database checks the deadline under the order lock when it records the request.
     // 1. Record cancel request in Supabase (pending)
     const { data: cancelRecord, error: dbError } = await supabaseAdmin
       .from("storefront_cancel_requests")
@@ -225,7 +208,8 @@ export async function POST(request: Request) {
       .select("id")
       .single();
 
-    if (dbError?.code === '23505') return NextResponse.json({ error: 'Cancellation is already in progress.' }, { status: 409 });
+    if (dbError?.code === '23505') return NextResponse.json({ status: 'pending', message: 'Cancellation is already being processed.' }, { status: 202 });
+    if (dbError?.code === 'PT403') return NextResponse.json({ error: 'The self-cancellation window has closed. Please contact support.' }, { status: 403 });
     if (dbError) {
       console.error("[cancel-order] DB error:", dbError);
       return NextResponse.json(

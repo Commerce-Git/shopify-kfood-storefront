@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useCart } from "@/app/components/CartProvider";
 import { useAuth } from "@/app/components/AuthProvider";
-import { CANCEL_WINDOW_HOURS, isStoreLive } from "@/lib/constants";
+import { useCancellationHours } from "@/lib/orders/useCancellationHours";
+import { isStoreLive } from "@/lib/constants";
 
 interface BuyButtonProps {
   variantId: string;
@@ -36,6 +37,7 @@ export default function BuyButton({
   image = null,
   stockLimit = null,
 }: BuyButtonProps) {
+  const hours = useCancellationHours(showSecureBadge && isStoreLive());
   const [loading, setLoading] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
   const { addToCart, setIsCartOpen } = useCart();
@@ -141,10 +143,12 @@ export default function BuyButton({
               <div className="flex items-center gap-1 font-medium">
                 <span>✈️</span> Free Tracked Shipping
               </div>
-              <span className="hidden sm:inline text-gray-300">•</span>
-              <div className="flex items-center gap-1 font-medium">
-                <span>🛡️</span> {CANCEL_WINDOW_HOURS}-Hour Cancellation
-              </div>
+              {hours ? <>
+                <span className="hidden sm:inline text-gray-300">•</span>
+                <div className="flex items-center gap-1 font-medium">
+                  <span>🛡️</span> {hours}-Hour Cancellation
+                </div>
+              </> : null}
             </>
           )}
         </div>

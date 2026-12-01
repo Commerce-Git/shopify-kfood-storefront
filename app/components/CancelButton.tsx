@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { isCancelable, getCancelMinutesRemaining } from "@/lib/constants";
+import { useEffect, useState } from "react";
 import { REFUND_TIMING_NOTICE } from "@/lib/config/customer-service";
 
 interface CancelButtonProps {
   orderId: string;
   orderNumber: string;
-  processedAt: string;
+  cancelUntil?: string | null;
+  cancellationPending?: boolean;
   fulfillmentStatus: string;
   financialStatus: string;
   isCancelled?: boolean;
@@ -17,7 +17,8 @@ interface CancelButtonProps {
 export default function CancelButton({
   orderId,
   orderNumber,
-  processedAt,
+  cancelUntil,
+  cancellationPending,
   fulfillmentStatus,
   financialStatus,
   isCancelled: propIsCancelled,
@@ -30,10 +31,21 @@ export default function CancelButton({
   const [success, setSuccess] = useState(false);
   const [refundAmount, setRefundAmount] = useState<string | null>(null);
 
+  const [pending, setPending] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const deadline = cancelUntil ? Date.parse(cancelUntil) : 0;
+  useEffect(() => {
+    if (!deadline || deadline <= Date.now()) return;
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 30_000);
+    const expiry = window.setTimeout(tick, deadline - Date.now());
+    return () => { window.clearInterval(timer); window.clearTimeout(expiry); };
+  }, [deadline]);
   const isCancelled = propIsCancelled || ["CANCELLED", "REFUNDED", "VOIDED"].includes(financialStatus);
-  const canCancel =
-    !isCancelled && fulfillmentStatus === "UNFULFILLED" && isCancelable(processedAt);
-  const minutesLeft = getCancelMinutesRemaining(processedAt);
+  const canCancel = deadline > now && fulfillmentStatus === "UNFULFILLED" && financialStatus !== "PARTIALLY_REFUNDED";
+  const minutesLeft = Math.ceil((deadline - now) / 60_000);
+
+  if (!propIsCancelled && (pending || cancellationPending)) return <p role="status" className="text-sm text-center">Your cancellation is awaiting confirmation. Check here for updates.</p>;
 
   // Already cancelled — show status
   if (isCancelled) {
@@ -65,7 +77,7 @@ export default function CancelButton({
   }
 
   // Can't cancel (time expired or already fulfilled)
-  if (!canCancel) return null;
+  if (!canCancel && !loading && !error) return null;
 
   const handleCancel = async () => {
     setLoading(true);
@@ -78,15 +90,15 @@ export default function CancelButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           shopify_order_id: orderId,
-          order_number: orderNumber,
-          processedAt,
           reason,
         }),
       });
 
       const data = await res.json();
 
-      if (!res.ok) {
+      if (res.status === 202) {
+        setPending(true);
+      } else if (!res.ok || !data.success) {
         setError(data.error || "Something went wrong");
       } else {
         setSuccess(true);
@@ -130,13 +142,13 @@ export default function CancelButton({
             Changed your mind? Cancel this order
           </button>
           <p className="text-xs text-gray-400">
-            Free cancellation within {minutesLeft < 60 ? `${minutesLeft} min` : `${Math.floor(minutesLeft / 60)}h${minutesLeft % 60 > 0 ? ` ${minutesLeft % 60}m` : ""}`} of purchase
+            Time left to cancel: {minutesLeft < 60 ? `${minutesLeft} min` : `${Math.floor(minutesLeft / 60)}h${minutesLeft % 60 > 0 ? ` ${minutesLeft % 60}m` : ""}`}
           </p>
         </div>
       )}
 
       {/* Cancel Confirmation Modal */}
-      {showModal && (
+      {showModal && canCancel && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4">
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-xl">
             <h3 className="text-lg font-bold mb-2">Cancel Order {orderNumber}?</h3>

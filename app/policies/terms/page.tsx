@@ -1,7 +1,7 @@
 import { BUSINESS } from "@/lib/config/business";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CANCEL_WINDOW_HOURS } from "@/lib/constants";
+import CancellationTerms from "@/app/components/CancellationTerms";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -80,10 +80,7 @@ export default function TermsPage() {
         We do not store or have direct access to your full credit card numbers.
       </p>
       <p>
-        <strong>{CANCEL_WINDOW_HOURS}-Hour Self-Cancellation:</strong> You may cancel any order for a full refund within {CANCEL_WINDOW_HOURS} hours of placement directly through your{" "}
-        <Link href="/account" className="font-bold underline text-[#C25E38]">
-          Account Dashboard
-        </Link>.
+        <CancellationTerms />
       </p>
 
       <h2>4. International Shipping & Customs</h2>

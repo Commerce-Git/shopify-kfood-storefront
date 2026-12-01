@@ -1,3 +1,4 @@
+import { getCancellationWindows } from "@/lib/orders/cancellationWindows";
 import { verifyOrderLookupEmail } from "@/lib/security/orderOwnership";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -69,7 +70,14 @@ export async function GET() {
       }
     }
 
-    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor } = await getOrderProgress(orders);
+    const [progress, windows] = await Promise.all([
+      getOrderProgress(orders),
+      getCancellationWindows(orders).catch(error => {
+        console.error("[/api/orders] Cancellation deadlines unavailable:", error);
+        return new Map();
+      }),
+    ]);
+    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor } = progress;
 
     // Map variant images, WMS status, and split packages back to orders
     const ordersWithImages = orders.map((order) => {
@@ -108,6 +116,8 @@ export async function GET() {
 
       return {
         ...order,
+        cancelUntil: windows.get(order.id)?.cancel_until ?? null,
+        cancellationPending: windows.get(order.id)?.cancel_pending ?? false,
         wmsStatus,
         deliveredAt,
         lineItems: {

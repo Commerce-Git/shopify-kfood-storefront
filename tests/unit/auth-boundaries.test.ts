@@ -45,7 +45,7 @@ function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid'
       adminGraphQL: async (query: string) => {
         if (query.includes('GetOrderProcessedAt')) {
           calls.push('ownership-read');
-          return { data: { order: { email: orderEmail, name: '#A', processedAt: new Date().toISOString() } } };
+          return { data: { order: { email: orderEmail, name: '#A', displayFulfillmentStatus: 'UNFULFILLED', displayFinancialStatus: 'PAID', processedAt: new Date().toISOString() } } };
         }
         assert.match(query, /GetOrderDiscounts/);
         calls.push('discount-read'); return { data: { order: { discountCodes: [] } } };
@@ -58,7 +58,7 @@ function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid'
     '@/lib/orders/status': { aggregateWmsStatus: () => 'placed' },
     '@/lib/shopify/order-utils': { splitOrderIntoVendorPackages: () => [] },
     '@/lib/shopify/storefront': { storefrontFetch: () => { throw Error('No variants in fixture'); } },
-    '@/lib/constants': { CANCEL_WINDOW_HOURS: 3, isCancelable: () => true },
+    '@/lib/orders/cancellationWindows': { getCancellationWindows: async () => new Map([['gid://shopify/Order/1', { cancel_until: new Date(Date.now() + 3600000).toISOString(), cancel_pending: false }]]) },
     '@/lib/coupon-config': { COUPON_CONFIG: { codePrefix: 'REVIEW-' }, generateCouponCode: () => { calls.push('coupon'); return 'fixture'; } },
     '@/lib/unsubscribe': { generateUnsubscribeUrl: () => 'https://front.invalid/unsubscribe' },
     '@/emails': {
@@ -128,6 +128,16 @@ test('own eligible cancellation still reaches only isolated mutation adapters', 
   assert.equal((await response.json()).success, true);
   for (const action of ['insert', 'cancel-refund', 'update', 'email']) assert.equal(calls.filter(c => c === action).length, 1);
   assert.equal(calls.includes('coupon'), false);
+});
+
+test('a pending claim stays pending without issuing a second refund', async () => {
+  const { deps, calls } = fixture(buyer);
+  deps['@/lib/orders/cancellationWindows'] = { getCancellationWindows: async () =>
+    new Map([['gid://shopify/Order/1', { cancel_pending: true }]]) };
+  const response = await load('app/api/cancel-order/route.ts', deps).POST(post({ shopify_order_id: 'gid://shopify/Order/1' }));
+  assert.equal(response.status, 202);
+  assert.equal((await response.json()).status, 'pending');
+  assert.deepEqual(calls, ['ownership-read']);
 });
 
 test('confirmation timestamp alone cannot distinguish automatic confirmation from mailbox proof', () => {

@@ -38,6 +38,7 @@ const context=await browser.newContext({viewport:{width:390,height:844}});
 const {user:accountUser,session:accountSession,order:accountOrder}=require('./account-fixtures.cjs');
 let activeAccountUser=accountUser;
 let ordersMode='success';
+let policyHours=3;
 let authMode='success';let emailAttempts=0;
 const errors=[];let checkoutCalls=0;let checkoutMode='fail';
 let priceOverride = null;
@@ -65,6 +66,7 @@ await context.route('**/*', async route=>{
  if(url.includes('.supabase.co/auth/v1/user'))return route.fulfill({json:activeAccountUser});
  if(url.includes('.supabase.co/rest/v1/storefront_customers'))return route.fulfill({json:{id:activeAccountUser.id,email:activeAccountUser.email,first_name:'Fixture'}});
  if(url.includes('.supabase.co/'))return route.fulfill({json:[]});
+ if(new URL(url).pathname==='/api/cancellation-policy')return route.fulfill({json:{hours:policyHours}});
  if(new URL(url).pathname==='/api/orders')return ordersMode==='fail'?route.fulfill({status:503,json:{error:'Fixture outage'}}):route.fulfill({json:{orders:[accountOrder],isSubscribed:false}});
 
  if(url.endsWith('/api/market/cart-prices')) {
@@ -357,6 +359,30 @@ await check('Account details ignore another account cache and recover after an o
  await goto('/account/orders/'+encodeURIComponent(accountOrder.id));
  await page.getByRole('heading',{name:'Order #QA-123'}).waitFor();
  await page.screenshot({path:path.join(output,'order-detail-390.png'),fullPage:true});
+});
+await check('Cancellation follows the frozen order deadline and keeps an unconfirmed refund pending',async()=>{
+ const detail='/account/orders/'+encodeURIComponent(accountOrder.id);
+ accountOrder.cancelUntil=new Date(Date.now()+3600000).toISOString();
+ policyHours=0;
+ const cancelRequest=route=>route.fulfill({status:202,json:{success:false,status:'review_required'}});
+ await context.route('**/api/cancel-order',cancelRequest);
+ try {
+  await goto('/policies/returns');
+  await page.getByText('Check your order page for available cancellation options or contact support.').waitFor();
+  await goto(detail);
+  await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).click();
+  await page.getByRole('button',{name:'Yes, Cancel'}).click();
+  await page.getByRole('status').filter({hasText:'awaiting confirmation'}).waitFor();
+  assert.equal(await page.getByText('Order has been cancelled and refunded.',{exact:false}).count(),0);
+  accountOrder.cancelUntil=new Date(Date.now()-1000).toISOString();
+  await goto(detail);
+  await page.getByText('Contact customer support',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).count(),0);
+ } finally {
+  delete accountOrder.cancelUntil;
+  policyHours=3;
+  await context.unroute('**/api/cancel-order',cancelRequest);
+ }
 });
 await check('Sign-out failure preserves the account and allows retry',async()=>{
  await goto('/account');

@@ -4,7 +4,8 @@ import React from "react";
 import { BagPriceStatus } from "../../components/BagPriceStatus";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CANCEL_WINDOW_HOURS, isStoreLive } from "@/lib/constants";
+import { useCancellationHours } from "@/lib/orders/useCancellationHours";
+import { isStoreLive } from "@/lib/constants";
 import { useLaunchWaitlist } from "@/lib/hooks/useLaunchWaitlist";
 import PrelaunchWaitlistCard from "@/app/components/PrelaunchWaitlistCard";
 import { CHECKOUT_COST_NOTICE } from "@/lib/config/customer-service";
@@ -31,6 +32,7 @@ export default function CartOrderSummary({
   items,
   onCheckout,
 }: CartOrderSummaryProps) {
+  const hours = useCancellationHours(isStoreLive());
   const router = useRouter();
   const { isRegistered: waitlistRegistered, isSuccess: waitlistSuccess } =
     useLaunchWaitlist();
@@ -125,20 +127,19 @@ export default function CartOrderSummary({
             <PrelaunchWaitlistCard items={items} layout="summary" idPrefix="summary-waitlist" />
           ) : (
             <>
-              {/* Zero Risk, Guaranteed Gold Card */}
-              <div className="p-3.5 rounded-xl bg-[#FDF9F3] border border-[#E8DFC8] flex items-start gap-2.5 text-xs shadow-2xs">
+              {hours ? <div className="p-3.5 rounded-xl bg-[#FDF9F3] border border-[#E8DFC8] flex items-start gap-2.5 text-xs shadow-2xs">
                 <span className="w-4 h-4 text-[#C25E38] shrink-0 mt-0.5">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                   </svg>
                 </span>
                 <div className="leading-relaxed">
-                  <p className="font-bold text-[#18181B]">Zero Risk, Guaranteed</p>
+                  <p className="font-bold text-[#18181B]">Order cancellation</p>
                   <p className="text-[#71717A] text-[11px] mt-0.5">
-                    Changed your mind? Cancel yourself in 1 click within {CANCEL_WINDOW_HOURS} hours directly from your order page.
+                    Cancel your entire order within {hours} {hours === 1 ? "hour" : "hours"} from your order page.
                   </p>
                 </div>
-              </div>
+              </div> : null}
 
               {/* Main Checkout CTA Button */}
               <button

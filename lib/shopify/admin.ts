@@ -282,6 +282,8 @@ export interface OrderPackage {
 export interface MappedOrder {
   id: string;
   name: string;
+  cancelUntil?: string | null;
+  cancellationPending?: boolean;
   processedAt: string;
   cancelledAt: string | null;
   fulfillmentStatus: string;
@@ -524,6 +526,7 @@ export async function cancelOrder(
     if (!refundRes.ok) {
       const text = await refundRes.text();
       console.error("[Admin API] Refund execute error:", refundRes.status, text);
+      if (refundRes.status >= 500 || refundRes.status === 408) return { success: false, status: "review_required", error: "Shopify could not confirm the refund outcome." };
       return { success: false, error: `Refund failed: HTTP ${refundRes.status}: ${text}` };
     }
 

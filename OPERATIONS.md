@@ -124,7 +124,8 @@
 | `NEXT_PUBLIC_SITE_URL` | 이메일 내 링크 기본 URL |
 | `CRON_SECRET` | Vercel 크론잡 보안 토큰 |
 | `UNSUBSCRIBE_SECRET` | 이메일 수신 거부 HMAC 서명 키 |
-| `NEXT_PUBLIC_CANCEL_WINDOW_HOURS` | 주문 취소 가능 시간 (기본 12) |
+
+고객 직접 취소 시간은 어드민 주문 화면의 발주 대기시간을 따릅니다. 주문별 적용 기준은 [물류 운영 문서](../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md)에 있습니다.
 
 ---
 

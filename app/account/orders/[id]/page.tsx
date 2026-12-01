@@ -13,7 +13,6 @@ import { useCart } from "@/app/components/CartProvider";
 import Link from "next/link";
 import SupportTrigger from "@/app/components/SupportTrigger";
 import { useParams } from "next/navigation";
-import { CANCEL_WINDOW_HOURS } from "@/lib/constants";
 import { useRouter } from "next/navigation";
 
 export default function OrderDetailPage() {
@@ -266,9 +265,11 @@ export default function OrderDetailPage() {
       {/* Cancel Button */}
       <div className="mb-6">
         <CancelButton
+          key={order.id}
           orderId={order.id}
           orderNumber={order.name}
-          processedAt={order.processedAt}
+          cancelUntil={order.cancelUntil}
+          cancellationPending={order.cancellationPending}
           fulfillmentStatus={order.fulfillmentStatus}
           financialStatus={order.financialStatus}
           isCancelled={!!order.cancelledAt}
@@ -286,10 +287,6 @@ export default function OrderDetailPage() {
         >
           Contact customer support →
         </SupportTrigger>
-        <p className="text-xs text-gray-400 mt-3">
-          Free cancellation is available within {CANCEL_WINDOW_HOURS} hour
-          {CANCEL_WINDOW_HOURS !== 1 ? "s" : ""} of placing your order.
-        </p>
       </div>
     </div>
   );

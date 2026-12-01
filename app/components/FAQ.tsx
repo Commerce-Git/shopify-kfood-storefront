@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import SupportTrigger from "./SupportTrigger";
-import { CANCEL_WINDOW_HOURS } from "@/lib/constants";
+import { cancellationTerms, useCancellationHours } from "@/lib/orders/useCancellationHours";
 import { BUSINESS } from "@/lib/config/business";
 import { CHECKOUT_COST_NOTICE, REFUND_TIMING_NOTICE } from "@/lib/config/customer-service";
 
@@ -28,7 +28,7 @@ const CATEGORIES: { id: FAQCategory; label: string; icon: string }[] = [
   { id: "orders", label: "Orders & Cancellation", icon: "⏱️" },
 ];
 
-const FAQ_ITEMS: FAQItem[] = [
+const getFaqItems = (hours: number | null): FAQItem[] => [
   {
     category: "shipping",
     question: "How long does shipping take and how much does it cost?",
@@ -73,7 +73,7 @@ const FAQ_ITEMS: FAQItem[] = [
     category: "orders",
     question: "Can I cancel or modify my order after placing it?",
     answer:
-      `Yes! Visit your Account page within ${CANCEL_WINDOW_HOURS} hours of purchase to cancel an eligible order for a full refund before dispatch. ${REFUND_TIMING_NOTICE} After this window, contact support to check whether the order can still be changed.`,
+      cancellationTerms(hours) + " " + REFUND_TIMING_NOTICE,
     actionButton: {
       label: "Go to My Account (/account) →",
       href: "/account",
@@ -111,11 +111,12 @@ export default function FAQ({ showAll = false }: { showAll?: boolean }) {
   const [selectedCategory, setSelectedCategory] = useState<FAQCategory>("all");
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
-  const filteredItems = FAQ_ITEMS.filter(
+  const items = getFaqItems(useCancellationHours());
+  const filteredItems = items.filter(
     (item) => selectedCategory === "all" || item.category === selectedCategory
   );
 
-  const displayItems = showAll ? filteredItems : FAQ_ITEMS.slice(0, 5);
+  const displayItems = showAll ? filteredItems : items.slice(0, 5);
 
   const toggle = (index: number) => {
     setOpenIndex(openIndex === index ? null : index);

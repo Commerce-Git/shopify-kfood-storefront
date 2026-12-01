@@ -52,7 +52,7 @@ test('pagination cannot forward admin credentials to another host and query erro
 });
 test('anonymous and unverified order requests do not acquire Shopify token or load orders',async()=>{
   for(const user of [null,{email:'buyer@example.com'}]){
-    let calls=0;const api=load('app/api/orders/route.ts',{'@/lib/supabase/server':{createClient:async()=>({auth:{getUser:async()=>({data:{user}})}})},'@/lib/shopify/admin':{getOrdersByEmail:()=>{calls++;throw new Error('must not run')}},'@/lib/orders/enrichment':{},'@/lib/shopify/storefront':{},'@/lib/shopify/order-utils':{}});
+    let calls=0;const api=load('app/api/orders/route.ts',{'@/lib/supabase/server':{createClient:async()=>({auth:{getUser:async()=>({data:{user}})}})},'@/lib/shopify/admin':{getOrdersByEmail:()=>{calls++;throw new Error('must not run')}},'@/lib/orders/enrichment':{},'@/lib/orders/cancellationWindows':{},'@/lib/shopify/storefront':{},'@/lib/shopify/order-utils':{}});
     assert.equal((await api.GET()).status,401);assert.equal(calls,0);
   }
 });

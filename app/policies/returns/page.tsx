@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CANCEL_WINDOW_HOURS } from "@/lib/constants";
+import CancellationTerms from "@/app/components/CancellationTerms";
 import { BUSINESS } from "@/lib/config/business";
 import { REFUND_TIMING_NOTICE } from "@/lib/config/customer-service";
 
 export const metadata: Metadata = {
   title: "Return & Refund Policy",
   description:
-    `Learn about our ${CANCEL_WINDOW_HOURS}-hour cancellation, 30-day delivery protection, and refund process for Blank Seoul orders.`,
+    `Learn about our order cancellation, 30-day delivery protection, and refund process for Blank Seoul orders.`,
 };
 
 export default function ReturnPolicyPage() {
@@ -28,8 +28,8 @@ export default function ReturnPolicyPage() {
           <div className="flex items-start gap-2 bg-white/80 p-2.5 rounded-xl border border-[#E8DFC8]/60">
             <span className="text-base shrink-0">⚡</span>
             <div>
-              <strong className="block text-[#18181B] font-bold">1-Click Cancellation</strong>
-              <span>Full refund within {CANCEL_WINDOW_HOURS} hours of order</span>
+              <strong className="block text-[#18181B] font-bold">Order cancellation</strong>
+              <span>Check eligibility in your account</span>
             </div>
           </div>
           <div className="flex items-start gap-2 bg-white/80 p-2.5 rounded-xl border border-[#E8DFC8]/60">
@@ -56,19 +56,9 @@ export default function ReturnPolicyPage() {
         </div>
       </div>
 
-      <h2>1. {CANCEL_WINDOW_HOURS}-Hour Zero-Risk Cancellation (Before Dispatch)</h2>
-      <p>
-        We want you to shop with complete peace of mind. You may cancel your order for a <strong>full refund</strong> within{" "}
-        <strong>{CANCEL_WINDOW_HOURS} hours</strong> of placing your order — no questions asked.
-      </p>
-      <p>
-        To cancel yourself in one click, simply visit your{" "}
-        <Link href="/account" className="font-bold underline text-[#C25E38]">
-          Account Dashboard
-        </Link>{" "}
-        and click <strong>&quot;Cancel this order&quot;</strong>. {REFUND_TIMING_NOTICE}
-        You may also email us at <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a> before your package is dispatched.
-      </p>
+      <h2>1. Order cancellation</h2>
+      <p><CancellationTerms /></p>
+      <p>Visit your <Link href="/account">account</Link> to check your order. {REFUND_TIMING_NOTICE}</p>
 
       <h2>2. 30-Day Safe Delivery & Damage Protection</h2>
       <p>
