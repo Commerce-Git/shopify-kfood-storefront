@@ -148,11 +148,28 @@ test('confirmation timestamp alone cannot distinguish automatic confirmation fro
 
 test('OAuth callback permits local destinations and rejects external or malformed next values', async () => {
   let exchangeCalls = 0;
+  let signOutCalls = 0;
+  let failProfileSave = false;
+  let confirmed = true;
   const api = load('app/auth/callback/route.ts', {
     '@/lib/supabase/server': { createClient: async () => ({
-      auth: { exchangeCodeForSession: async () => { exchangeCalls++; return { data: { user: buyer }, error: null }; } },
-      from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { id: buyer.id } }) }) }) }),
+      auth: {
+        exchangeCodeForSession: async () => { exchangeCalls++; return { data: { user: confirmed ? buyer : { ...buyer, email_confirmed_at: null } }, error: null }; },
+        signOut: async (options: { scope: string }) => { assert.equal(options.scope, 'local'); signOutCalls++; },
+      },
     }) },
+    '@/lib/supabase/admin': { supabaseAdmin: { from(table: string) {
+      assert.equal(table, 'storefront_customers');
+      return { upsert(row: Record<string, unknown>, options: { onConflict: string; ignoreDuplicates: boolean }) {
+        assert.equal(confirmed, true);
+        assert.equal(row.id, buyer.id);
+        assert.equal(row.email, buyer.email);
+        assert.equal(row.marketing_consent, false);
+        assert.equal(options.onConflict, 'id');
+        assert.equal(options.ignoreDuplicates, true);
+        return { error: failProfileSave ? { code: 'test' } : null };
+      } };
+    } } },
   });
   for (const next of ['https://evil.invalid', '@evil.invalid', '//evil.invalid', '/\\evil.invalid', '\n@evil.invalid']) {
     const response = await api.GET(new Request(`https://front.invalid/auth/callback?code=fixture&next=${encodeURIComponent(next)}`));
@@ -164,4 +181,12 @@ test('OAuth callback permits local destinations and rejects external or malforme
   const missing = await api.GET(new Request('https://front.invalid/auth/callback'));
   assert.equal(missing.headers.get('location'), 'https://front.invalid/account/login?error=auth_failed');
   assert.equal(exchangeCalls, before);
+  failProfileSave = true;
+  const failed = await api.GET(new Request('https://front.invalid/auth/callback?code=fixture'));
+  assert.equal(failed.headers.get('location'), 'https://front.invalid/account/login?error=auth_failed');
+  assert.equal(signOutCalls, 1);
+  confirmed = false;
+  const unconfirmed = await api.GET(new Request('https://front.invalid/auth/callback?code=fixture'));
+  assert.equal(unconfirmed.headers.get('location'), 'https://front.invalid/account/login?error=auth_failed');
+  assert.equal(signOutCalls, 2);
 });

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
@@ -15,22 +16,25 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error && data.user) {
-      // Create or update storefront_customers record
-      const { data: existing } = await supabase
-        .from("storefront_customers")
-        .select("id")
-        .eq("id", data.user.id)
-        .single();
-
-      if (!existing) {
-        await supabase.from("storefront_customers").insert({
-          id: data.user.id,
-          email: data.user.email!,
-          first_name: data.user.user_metadata?.full_name?.split(" ")[0] || null,
-          last_name: data.user.user_metadata?.full_name?.split(" ").slice(1).join(" ") || null,
-          avatar_url: data.user.user_metadata?.avatar_url || null,
-          marketing_consent: false,
-        });
+      const user = data.user;
+      if (!user.email || !user.email_confirmed_at) {
+        await supabase.auth.signOut({ scope: "local" });
+        return NextResponse.redirect(`${origin}/account/login?error=auth_failed`);
+      }
+      const metadata = user.user_metadata;
+      const name = typeof metadata?.full_name === "string" ? metadata.full_name.trim().split(/\s+/) : [];
+      const { error: profileError } = await supabaseAdmin.from("storefront_customers").upsert({
+        id: user.id,
+        email: user.email,
+        first_name: name[0] || null,
+        last_name: name.slice(1).join(" ") || null,
+        avatar_url: typeof metadata?.avatar_url === "string" ? metadata.avatar_url : null,
+        marketing_consent: false,
+      }, { onConflict: "id", ignoreDuplicates: true });
+      if (profileError) {
+        console.error("Customer profile creation failed", profileError.code);
+        await supabase.auth.signOut({ scope: "local" });
+        return NextResponse.redirect(`${origin}/account/login?error=auth_failed`);
       }
 
       return NextResponse.redirect(`${origin}${safeNext}`);

@@ -2,16 +2,7 @@
 
 export interface StorefrontCustomer {
   id: string;
-  email: string;
   first_name: string | null;
-  last_name: string | null;
-  avatar_url: string | null;
-  shopify_customer_id: string | null;
-  shopify_access_token: string | null;
-  shopify_token_expires_at: string | null;
-  marketing_consent: boolean;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface CancelRequest {

@@ -78,7 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const id = user.id;
     const isCurrent = () => active && profileOwner.current === id;
-    supabase.from('storefront_customers').select('*').eq('id', id).single()
+    supabase.from('storefront_customers').select('id, first_name').eq('id', id).single()
       .then(({ data }) => { if (isCurrent()) setCustomer(data); }, () => { if (isCurrent()) setCustomer(null); });
     syncWishlistWithSupabase(id, isCurrent).catch(() => {});
     syncFollowedArtistsWithSupabase(id, isCurrent).catch(() => {});
