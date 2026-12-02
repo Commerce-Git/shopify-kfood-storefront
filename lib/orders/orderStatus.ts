@@ -1,0 +1,24 @@
+interface OrderState {
+  cancelledAt: string | null;
+  cancellationPending?: boolean;
+  financialStatus: string;
+  fulfillmentStatus: string;
+}
+
+export type CancellationResult = { status: "pending" } | { status: "cancelled"; refundAmount?: string };
+
+export function orderStatus(order: OrderState, result?: CancellationResult) {
+  if (order.cancelledAt || result?.status === "cancelled") return "Cancelled";
+  if (order.cancellationPending || result?.status === "pending") return "Cancellation pending";
+  switch (order.financialStatus) {
+    case "REFUNDED": return "Refunded";
+    case "PARTIALLY_REFUNDED": return "Partially refunded";
+    case "VOIDED": return "Payment voided";
+    default: return null;
+  }
+}
+
+export function canReorder(order: OrderState) {
+  return !!order.cancelledAt || order.fulfillmentStatus === "FULFILLED" ||
+    ["CANCELLED", "REFUNDED", "VOIDED"].includes(order.financialStatus);
+}

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import OrderStatusNotice from "@/app/components/OrderStatusNotice";
+import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
+import type { CancellationResult } from "@/lib/orders/orderStatus";
 import { useAccountOrders } from "@/lib/orders/useAccountOrders";
 import { useAuth } from "@/app/components/AuthProvider";
 import { getOrderStep } from "@/lib/shopify/order-utils";
@@ -55,6 +58,12 @@ export default function OrderDetailPage() {
     );
   }
 
+  return <OrderDetails key={order.id} order={order} />;
+}
+
+function OrderDetails({ order }: { order: MappedOrder }) {
+  const [result, setResult] = useState<CancellationResult>();
+  const status = orderStatus(order, result);
   const { step } = getOrderStep(order.fulfillmentStatus, order.wmsStatus);
 
   return (
@@ -94,25 +103,12 @@ export default function OrderDetailPage() {
       </div>
 
       {/* Partial Delivery Notice for Multi-Package Orders */}
-      {order.packages && (
+      {status !== "Cancelled" && order.packages && (
         <PartialDeliveryNotice packages={order.packages} theme="light" />
       )}
 
-      {/* Cancelled Banner */}
-      {order.cancelledAt || ["CANCELLED", "REFUNDED", "VOIDED"].includes(order.financialStatus) ? (
-        <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase mb-3">
-            Order Status
-          </h2>
-          <div className="flex items-center gap-2 text-sm text-gray-500">
-            <span className="bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-              Cancelled
-            </span>
-            <span className="text-xs text-gray-400">This order is cancelled and a refund has been issued.</span>
-          </div>
-        </div>
-      ) : order.packages && order.packages.length > 0 ? (
+      <OrderStatusNotice status={status} refundAmount={result?.status === "cancelled" ? result.refundAmount : undefined} />
+      {status === "Cancelled" ? null : order.packages && order.packages.length > 0 ? (
         /* Atelier-Unit Multi-Package Breakdown */
         <div className="mb-6">
           <div className="flex items-center justify-between mb-3 px-1">
@@ -254,9 +250,7 @@ export default function OrderDetailPage() {
       )}
 
       {/* Reorder Button — only for shipped or cancelled orders */}
-      {(order.fulfillmentStatus === "FULFILLED" ||
-        order.cancelledAt ||
-        ["CANCELLED", "REFUNDED", "VOIDED"].includes(order.financialStatus)) && (
+      {(canReorder(order) || result?.status === "cancelled") && (
         <div className="mb-4">
           <ReorderButton order={order} />
         </div>
@@ -264,16 +258,14 @@ export default function OrderDetailPage() {
 
       {/* Cancel Button */}
       <div className="mb-6">
-        <CancelButton
+        {!status && <CancelButton
           key={order.id}
           orderId={order.id}
           orderNumber={order.name}
           cancelUntil={order.cancelUntil}
-          cancellationPending={order.cancellationPending}
           fulfillmentStatus={order.fulfillmentStatus}
-          financialStatus={order.financialStatus}
-          isCancelled={!!order.cancelledAt}
-        />
+          onResult={setResult}
+        />}
       </div>
 
       {/* Help Section */}

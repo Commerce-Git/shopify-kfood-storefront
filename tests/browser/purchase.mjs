@@ -360,6 +360,42 @@ await check('Account details ignore another account cache and recover after an o
  await page.getByRole('heading',{name:'Order #QA-123'}).waitFor();
  await page.screenshot({path:path.join(output,'order-detail-390.png'),fullPage:true});
 });
+await check('Order list and details distinguish payment, cancellation, and shipping', async () => {
+ const original = {...accountOrder};
+ const detail = '/account/orders/' + encodeURIComponent(accountOrder.id);
+ try {
+  for (const [financialStatus, cancelled, pending, label] of [
+   ['PAID', false, false, null],
+   ['PARTIALLY_REFUNDED', false, false, 'Partially refunded'],
+   ['VOIDED', false, false, 'Payment voided'],
+   ['REFUNDED', false, false, 'Refunded'],
+   ['REFUNDED', false, true, 'Cancellation pending'],
+   ['REFUNDED', true, true, 'Cancelled'],
+  ]) {
+   Object.assign(accountOrder, {financialStatus, cancelledAt: cancelled ? original.processedAt : null,
+    cancellationPending: pending, cancelUntil: new Date(Date.now()+3600000).toISOString()});
+   for (const path of ['/account', detail]) {
+    await goto(path);
+    await page.getByText('Order #QA-123', {exact:true}).first().waitFor();
+    const notice = page.getByRole('status').filter({has:page.locator('strong')});
+    if (label) {
+     await notice.getByText(label, {exact:true}).waitFor();
+     assert.equal(await notice.count(), 1);
+    } else {
+     assert.equal(await notice.count(), 0);
+    }
+    if (path === detail) {
+     assert.equal(await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).count(), label ? 0 : 1);
+     assert.equal(await page.getByRole('heading',{name:'Items',exact:true}).count(), cancelled ? 0 : 1);
+    }
+   }
+  }
+ } finally {
+  Object.assign(accountOrder, original);
+  delete accountOrder.cancelUntil;
+  delete accountOrder.cancellationPending;
+ }
+});
 await check('Cancellation follows the frozen order deadline and keeps an unconfirmed refund pending',async()=>{
  const detail='/account/orders/'+encodeURIComponent(accountOrder.id);
  accountOrder.cancelUntil=new Date(Date.now()+3600000).toISOString();

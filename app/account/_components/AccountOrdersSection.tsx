@@ -1,5 +1,7 @@
 "use client";
 
+import OrderStatusNotice from "@/app/components/OrderStatusNotice";
+import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -131,8 +133,8 @@ export default function AccountOrdersSection({
           {orders.map((order) => {
             const { step } = getOrderStep(order.fulfillmentStatus, order.wmsStatus);
             const itemCount = order.lineItems.edges.reduce((acc, { node }) => acc + node.quantity, 0);
-            const isCancelled = !!order.cancelledAt || ["CANCELLED", "REFUNDED", "VOIDED"].includes(order.financialStatus);
-            const showReorder = isCancelled || order.fulfillmentStatus === "FULFILLED";
+            const status = orderStatus(order);
+            const showReorder = canReorder(order);
             const pkgs = order.packages || [];
             const hasMultiplePackages = pkgs.length > 1;
 
@@ -185,20 +187,12 @@ export default function AccountOrdersSection({
                 </div>
 
                 {/* Partial Delivery Notice for Multi-Package Orders */}
-                {hasMultiplePackages && (
+                {status !== "Cancelled" && hasMultiplePackages && (
                   <PartialDeliveryNotice packages={pkgs} theme="light" />
                 )}
 
-                {/* Main Content: Cancelled State or Packages */}
-                {isCancelled ? (
-                  <div className="flex items-center gap-2 text-sm text-stone-600 mt-4 p-4 rounded-2xl bg-red-50 border border-red-200/80">
-                    <span className="bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                      Cancelled
-                    </span>
-                    <span className="text-xs text-stone-500">This order was cancelled and a refund has been processed.</span>
-                  </div>
-                ) : pkgs.length > 0 ? (
+                <OrderStatusNotice status={status} />
+                {status === "Cancelled" ? null : pkgs.length > 0 ? (
                   <div className="mt-4 space-y-3">
                     {pkgs.map((pkg, idx) => (
                       <OrderPackageCard
