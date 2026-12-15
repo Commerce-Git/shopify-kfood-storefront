@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import type { OrderPackage, OrderPackageItem } from "@/lib/shopify/admin";
 import OrderStatusBar from "@/app/components/OrderStatusBar";
 
@@ -56,8 +57,8 @@ export function PartialDeliveryNotice({
           Partial Delivery Notice
         </p>
         <p className={isDark ? "text-white/80 text-xs sm:text-sm" : "text-amber-900/90 text-xs sm:text-sm"}>
-          Your items from <strong>{deliveredNames}</strong> have arrived! Your remaining piece from{" "}
-          <strong>{pendingNames}</strong> is safely on its way.
+          Your items from <strong>{deliveredNames}</strong> have arrived. See the latest status for{" "}
+          <strong>{pendingNames}</strong> below.
         </p>
       </div>
     </div>
@@ -79,6 +80,7 @@ export default function OrderPackageCard({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const showParcels = Boolean(pkg.shipments?.length && (pkg.shipments.length > 1 || !pkg.tracking));
   const isDelivered = pkg.wmsStatus === "delivered" || pkg.step >= 4;
   const cleanVendorName = pkg.vendor.replace(/^Atelier\s+/i, "");
   const avatarUrl = pkg.artistAvatar || "/assets/blank_seoul_symbol.png";
@@ -109,7 +111,7 @@ export default function OrderPackageCard({
             >
               <div className="relative w-full h-full rounded-full overflow-hidden bg-stone-100 flex items-center justify-center">
                 {avatarUrl ? (
-                  <img
+                  <Image unoptimized width={36} height={36}
                     src={avatarUrl}
                     alt={cleanVendorName}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover/avatar:scale-110"
@@ -176,7 +178,7 @@ export default function OrderPackageCard({
             <div key={idx} className="flex items-center gap-3.5">
               <div className="relative flex-shrink-0">
                 {imageUrl ? (
-                  <img
+                  <Image unoptimized width={56} height={56}
                     src={imageUrl}
                     alt={altText}
                     className={`w-14 h-14 rounded-xl object-cover border ${
@@ -231,7 +233,18 @@ export default function OrderPackageCard({
       </div>
 
       {/* Tracking / Delivery Footer */}
-      {(pkg.tracking || isDelivered) && (
+      {showParcels && (
+        <section aria-label="Shipment tracking" className="mt-4 space-y-3 border-t border-current/10 pt-4 text-sm">
+          {pkg.shipments?.map((parcel, index) => (
+            <div key={parcel.number + index} className="flex flex-wrap justify-between gap-2">
+              <span>Parcel {index + 1} · {parcel.quantity} {parcel.quantity === 1 ? "item" : "items"} · {parcel.delivered ? "Delivered" : "Shipped"}</span>
+              {parcel.url ? <a className="underline break-all" href={parcel.url} target="_blank" rel="noopener noreferrer">{parcel.company} · {parcel.number}</a> : <span>{parcel.number}</span>}
+            </div>
+          ))}
+          {!!pkg.remainingQuantity && <p>{pkg.remainingQuantity} {pkg.remainingQuantity === 1 ? "item" : "items"} awaiting shipment</p>}
+        </section>
+      )}
+      {!showParcels && (pkg.tracking || isDelivered) && (
         <div
           className={`mt-4 pt-4 border-t flex flex-wrap items-center justify-between gap-3 ${
             isDark ? "border-white/10" : "border-gray-100"

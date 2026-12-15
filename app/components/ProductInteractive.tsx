@@ -312,9 +312,6 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
                   artistName={artistDisplayName}
                   artistSlug={getArtistSlug(product.vendor || "")}
                   variantTitle={selectedVariant?.title}
-                  selectedOptions={selectedOptions}
-                  price={price}
-                  currency={currency}
                 />
               </div>
             </div>
@@ -415,7 +412,6 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
               productHandle={product.handle}
               productImageUrl={selectedVariant?.image?.url || images[0]?.url}
               variantTitle={selectedVariant?.title}
-              selectedOptions={selectedOptions}
               artistName={artistDisplayName}
               artistSlug={getArtistSlug(product.vendor || "")}
               artistAvatar={artistProfile.avatar}

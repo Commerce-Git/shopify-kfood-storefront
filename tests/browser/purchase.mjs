@@ -44,7 +44,7 @@ const errors=[];let checkoutCalls=0;let checkoutMode='fail';
 let priceOverride = null;
 let quoteIssue = null;
 const priceFor = id => priceOverride ?? variants.find(v => v.id === id).price.amount;
-await context.route('**/*', async route=>{
+async function routeFixture(route) {
  const url=route.request().url();
  if(url.includes('.myshopify.com/')&&url.includes('graphql.json')){
   const {query,variables}=route.request().postDataJSON();
@@ -79,7 +79,8 @@ await context.route('**/*', async route=>{
  if(url.includes('/api/my-coupons'))return route.fulfill({json:{coupons:[]}});
  if(!url.startsWith('http://localhost:3021') && !url.startsWith('data:'))return route.abort();
  return route.continue();
-});
+}
+await context.route('**/*', routeFixture);
 const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
 page.setDefaultTimeout(20_000);
 const checks=[];
@@ -87,6 +88,71 @@ async function check(name,fn){await fn();checks.push(name);console.log('PASS',na
 const cart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('blank-seoul-cart')||'[]'));
 async function goto(path){await page.goto('http://localhost:3021'+path);await page.waitForLoadState('networkidle');}
 try{
+for (const width of [360, 390]) {
+ await check(`Touch journey from home search to a saved bag at ${width}px`, async () => {
+  const phone = await browser.newContext({viewport: {width, height: 844}, isMobile: true, hasTouch: true});
+  await phone.route('**/*', routeFixture);
+  const mobile = await phone.newPage();
+  mobile.on('pageerror', error => errors.push(error.message));
+  async function capture(stage) {
+    const size = await mobile.evaluate(() => ({
+      client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth,
+    }));
+    assert.equal(size.client, width, stage);
+    assert.ok(size.scroll <= width + 1, `${stage} overflows to ${size.scroll}px at ${width}px`);
+    await mobile.screenshot({path: path.join(output, `journey-${width}-${stage}.png`)});
+  }
+  const productName = 'Review Pouch 1';
+  async function verifyBag() {
+    const main = mobile.getByRole('main');
+    await main.getByRole('heading', {name: 'Your bag', exact: true}).waitFor();
+    await main.getByRole('link', {name: productName, exact: true}).waitFor();
+    await main.getByText('1 item', {exact: true}).waitFor();
+    const option = main.getByLabel('Change variant option');
+    await option.waitFor();
+    assert.equal(await option.inputValue(), variants[2].id);
+    assert.equal((await option.locator('option:checked').innerText()).trim(), 'Red / S');
+    const itemList = main.getByRole('heading', {name: 'Your bag', exact: true}).locator('../..');
+    await itemList.getByText('$42.00', {exact: true}).waitFor();
+    await itemList.getByText('1', {exact: true}).waitFor();
+  }
+  try {
+    await mobile.goto('http://localhost:3021/');
+    const search = mobile.getByRole('combobox', {name: 'Search products'});
+    await search.tap();
+    await search.fill('pouch');
+    const suggestion = mobile.getByRole('option', {name: productName, exact: true});
+    await suggestion.waitFor();
+    await capture('search');
+    await suggestion.tap();
+    await mobile.waitForURL('**/us/product/qa-pouch-1');
+    await mobile.getByRole('button', {name: 'Red', exact: true}).tap();
+    const selection = mobile.locator('[data-market-variant="103"]');
+    await selection.getByText('$42.00', {exact: true}).first().waitFor();
+    const add = selection.getByRole('button', {name: 'Add to Cart', exact: true});
+    await add.tap({trial: true});
+    await capture('selection');
+    await add.tap();
+    const drawer = mobile.getByRole('dialog', {name: 'Shopping Cart Drawer'});
+    const title = drawer.getByRole('link', {name: productName, exact: true});
+    await title.waitFor();
+    assert.ok(await title.evaluate(link => link.scrollWidth <= link.clientWidth + 1), 'Drawer clips the product name');
+    await drawer.getByText('Red / S', {exact: true}).waitFor();
+    await capture('drawer');
+    await drawer.getByRole('link', {name: 'View Cart'}).tap();
+    await mobile.waitForURL('**/cart');
+    await verifyBag();
+    await capture('bag');
+    await mobile.reload();
+    await verifyBag();
+  } catch (error) {
+    await mobile.screenshot({path: path.join(output, `journey-${width}-failure.png`)});
+    throw error;
+  } finally {
+    await phone.close();
+  }
+ });
+}
 await check('Failed callback explains retry without exposing provider details',async()=>{
  await goto('/auth/callback?error=access_denied&error_description=private-provider-details');
  await page.waitForURL('**/account/login?error=auth_failed');

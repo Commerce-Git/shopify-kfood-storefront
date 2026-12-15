@@ -28,6 +28,52 @@ test('maker groups require actual full shipment and never borrow another maker t
   groups=split({...base,fulfillments:[shipment(1,1,'cancelled')]});assert.equal(groups[0].wmsStatus,'packaging');
   groups=split({...base,fulfillments:[{...shipment(1),shipment_status:'delivered'}]});assert.equal(groups[0].wmsStatus,'delivered');assert.equal(groups[1].wmsStatus,'placed');
 });
+test('partial, separate and combined dispatch assign tracking to the fulfilled maker lines', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const a = shipment(1);
+  const b = shipment(2);
+  // Even two order lines with the same variant must follow their own fulfillment line IDs.
+  const lineItems = [{ ...item(1, 'A'), lineItemId: 101 }, { ...item(1, 'B'), lineItemId: 102 }];
+  const lineA = { id: 101, variant_id: 1, quantity: 1 };
+  const lineB = { id: 102, variant_id: 1, quantity: 1 };
+  const first = { ...a, line_items: [lineA] };
+  const second = { ...b, line_items: [lineB] };
+  const base = { orderId: '1', lineItems, orderTracking: { number: 'T1' }, artistStatusMap: { b: 'pending' } };
+  for (const orderWmsStatus of ['shipped', 'delivered']) {
+    const [sent, waiting] = split({ ...base, orderWmsStatus, orderFulfillmentStatus: 'PARTIALLY_FULFILLED', fulfillments: [first] });
+    assert.equal(sent.wmsStatus, 'shipped');
+    assert.equal(sent.tracking.number, 'T1');
+    assert.equal(waiting.wmsStatus, 'placed');
+    assert.equal(waiting.tracking, null);
+  }
+  const separate = split({ ...base, fulfillments: [second, first] });
+  assert.equal(separate[0].tracking.number, 'T1');
+  assert.equal(separate[1].tracking.number, 'T2');
+  const combined = split({ ...base, fulfillments: [{ ...first, line_items: [lineA, lineB] }] });
+  assert.equal(combined[0].tracking.number, 'T1');
+  assert.equal(combined[1].tracking.number, 'T1');
+  const noNumber = split({ ...base, orderWmsStatus: 'shipped', fulfillments: [first, { ...second, tracking_number: null }] });
+  assert.equal(noNumber[1].wmsStatus, 'shipped');
+  assert.equal(noNumber[1].tracking, null);
+});
+
+test('incomplete quantities, cancelled shipments and unassigned order tracking do not complete maker groups', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const base = {
+    orderId: '1', lineItems: [item(1, 'A', 2), item(2, 'B')], orderFulfillmentStatus: 'FULFILLED',
+    orderWmsStatus: 'delivered', orderTracking: { number: 'legacy' }, artistStatusMap: { a: 'received', b: 'pending' },
+  };
+  for (const fulfillments of [[], [shipment(1, 1)], [shipment(1, 2, 'cancelled')]]) {
+    const [a, b] = split({ ...base, fulfillments });
+    assert.equal(a.wmsStatus, 'packaging');
+    assert.equal(b.wmsStatus, 'placed');
+    assert.equal(a.tracking, null);
+    assert.equal(b.tracking, null);
+  }
+  const [legacy] = split({ ...base, lineItems: [item(1)], fulfillments: [] });
+  assert.equal(legacy.wmsStatus, 'delivered');
+  assert.equal(legacy.tracking.number, 'legacy');
+});
 test('account switch removes private legacy orders and previous saved preferences without deleting cart',()=>{
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Minimal in-memory Storage implementation.
   const storage:any={orders_old:'private',blank_seoul_storage_owner:'A',blank_seoul_wishlist:'["A"]',blank_seoul_followed_artists:'["maker"]','blank-seoul-cart':'keep'};
@@ -129,4 +175,20 @@ test('subscription forms verify identity and actual consent/tag writes before re
       assert.equal(mutations, ['wrong-email', 'lookup-error', 'missing-edges', 'missing-node'].includes(mode) ? 0 : 1);
     }
   }
+});
+test('multiple parcels preserve partial quantities and every tracking number for one maker', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const params = {orderId:'1',lineItems:[item(1,'A',3),item(2,'B')],artistStatusMap:{},
+    fulfillments:[shipment(1),shipment(2),{...shipment(1),id:3,tracking_number:'T3'}]};
+  const [a,b] = split(params);
+  assert.equal(a.tracking,null);
+  assert.equal(a.remainingQuantity,1);
+  assert.equal(a.shipments.length,2);
+  assert.equal(a.shipments[1].number,'T3');
+  assert.equal(b.shipments.length,1);
+  assert.equal(b.shipments[0].number,'T2');
+  const [done]=split({...params,fulfillments:[...params.fulfillments,{...shipment(1),id:4,tracking_number:'T4'}]});
+  assert.equal(done.remainingQuantity,0);
+  assert.equal(done.shipments.length,3);
+  assert.equal(done.wmsStatus,'shipped');
 });

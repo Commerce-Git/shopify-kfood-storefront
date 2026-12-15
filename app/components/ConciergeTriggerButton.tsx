@@ -14,9 +14,6 @@ export interface ConciergeTriggerButtonProps {
   artistSlug?: string;
   artistAvatar?: string;
   variantTitle?: string;
-  selectedOptions?: Record<string, string>;
-  price?: string;
-  currency?: string;
   className?: string;
 }
 
@@ -30,9 +27,6 @@ export default function ConciergeTriggerButton({
   artistSlug,
   artistAvatar,
   variantTitle,
-  selectedOptions,
-  price,
-  currency = 'USD',
   className = '',
 }: ConciergeTriggerButtonProps) {
   const handleClick = (e: React.MouseEvent) => {
@@ -48,9 +42,6 @@ export default function ConciergeTriggerButton({
         artist: artistName,
         artistSlug,
         variantTitle: variantTitle && variantTitle !== 'Default Title' ? variantTitle : undefined,
-        selectedOptions,
-        price,
-        currency,
       },
     };
 

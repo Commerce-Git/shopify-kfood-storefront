@@ -264,6 +264,8 @@ export interface OrderPackageItem {
 }
 
 export interface OrderPackage {
+  shipments?: { number: string; company: string; url: string | null; quantity: number; delivered: boolean }[];
+  remainingQuantity?: number;
   packageId: string;
   vendor: string;
   vendorSlug: string;
@@ -295,6 +297,7 @@ export interface MappedOrder {
   };
   lineItems: {
     edges: {
+      lineItemId?: number;
       node: {
         title: string;
         quantity: number;
@@ -381,6 +384,7 @@ function mapAdminOrder(order: AdminOrder): MappedOrder {
     },
     lineItems: {
       edges: order.line_items.map((item) => ({
+        lineItemId: item.id,
         node: {
           title: item.title,
           quantity: item.quantity,

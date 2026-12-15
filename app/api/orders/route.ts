@@ -122,7 +122,7 @@ export async function GET() {
         deliveredAt,
         lineItems: {
           ...order.lineItems,
-          edges: updatedLineItemsEdges,
+          edges: updatedLineItemsEdges.map(({ node }) => ({ node })),
         },
         packages,
       };

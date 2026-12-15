@@ -113,7 +113,7 @@ export default function CartDrawer() {
               const lineTotal = (parseFloat(item.price) * item.quantity).toFixed(2);
 
               return (
-                <div key={item.variantId} className="py-4 flex gap-3.5 items-center">
+                <div key={item.variantId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 py-4 sm:flex">
                   {/* Thumbnail */}
                   <div className="w-18 h-18 rounded-xl bg-[#FAF9F6] border border-[#E8DFC8]/60 overflow-hidden shrink-0 relative">
                     {item.image?.url && item.image.url.trim() !== "" ? (
@@ -137,14 +137,14 @@ export default function CartDrawer() {
                     <Link
                       href={`/product/${item.productHandle}`}
                       onClick={() => setIsCartOpen(false)}
-                      className="text-xs font-bold text-[#18181B] hover:text-[#C25E38] transition-colors truncate block leading-snug"
+                      className="block wrap-anywhere text-xs font-bold leading-snug text-[#18181B] transition-colors hover:text-[#C25E38] sm:truncate"
                       style={{ fontFamily: "var(--font-heading)" }}
                     >
                       {item.title}
                     </Link>
                     <ItemPriceNotice id={item.variantId} />
                     {item.variantTitle && item.variantTitle !== "Default Title" && (
-                      <p className="text-[11px] text-[#71717A] truncate mt-0.5">
+                      <p className="mt-0.5 wrap-anywhere text-[11px] text-[#71717A] sm:truncate">
                         {item.variantTitle}
                       </p>
                     )}
@@ -159,7 +159,7 @@ export default function CartDrawer() {
                   </div>
 
                   {/* Quantity and Delete Controls */}
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="col-start-2 flex shrink-0 items-center gap-1.5">
                     <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FAF9F6] border border-[#E8DFC8]">
                       <button
                         type="button"

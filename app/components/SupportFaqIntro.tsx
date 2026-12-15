@@ -33,7 +33,6 @@ export default function SupportFaqIntro({ contextType, onContact }: {
   const items = SUPPORT_FAQS.filter(item => contextType === 'order' ? item.id !== 'shipping' : contextType ? item.id !== 'tracking' : true);
   const faq = items.find(item => item.id === selected);
   return <div className="space-y-2">
-    <h4 className="text-xs font-medium text-zinc-500">Quick answers</h4>
     <div role="group" aria-label="Frequently asked questions" className="overflow-hidden rounded-xl border border-zinc-200 bg-white divide-y divide-zinc-200">
       {items.map(item => <React.Fragment key={item.id}>
         <button type="button" aria-expanded={selected === item.id} aria-controls={`support-faq-${item.id}`}

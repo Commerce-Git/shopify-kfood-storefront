@@ -74,6 +74,7 @@ export function getCarrierTrackingUrl(trackingNumber?: string | null, company?: 
 export function splitOrderIntoVendorPackages(params: {
   orderId: string;
   lineItems: Array<{
+    lineItemId?: number;
     node: {
       title: string;
       quantity: number;
@@ -105,15 +106,30 @@ export function splitOrderIntoVendorPackages(params: {
   } = params;
 
   // 1. Group items by canonical vendor (case-insensitive & trimmed)
-  const vendorGroups = new Map<string, { displayName: string; items: OrderPackageItem[] }>();
+  const vendorGroups = new Map<string, {
+    displayName: string;
+    items: OrderPackageItem[];
+    required: Map<number | string, number>;
+  }>();
+  // Older orders can lack line IDs. A variant can stand in only when it identifies one order line or group.
+  const lineIds = new Set<number>();
+  const variantKeys = new Map<string, number | string | null>();
 
-  for (const { node } of lineItems) {
+  for (const { node, lineItemId } of lineItems) {
     const rawVendor = node.vendor?.trim() || "Blank Seoul";
     const canonicalKey = rawVendor.toLowerCase().trim();
     if (!vendorGroups.has(canonicalKey)) {
-      vendorGroups.set(canonicalKey, { displayName: rawVendor, items: [] });
+      vendorGroups.set(canonicalKey, { displayName: rawVendor, items: [], required: new Map() });
     }
-    vendorGroups.get(canonicalKey)!.items.push({
+    const group = vendorGroups.get(canonicalKey)!;
+    const key = lineItemId ?? `${canonicalKey}/${node.variantId}`;
+    if (lineItemId != null) lineIds.add(lineItemId);
+    group.required.set(key, (group.required.get(key) ?? 0) + node.quantity);
+    if (node.variantId) {
+      const previous = variantKeys.get(node.variantId);
+      variantKeys.set(node.variantId, previous === undefined || previous === key ? key : null);
+    }
+    group.items.push({
       title: node.title,
       quantity: node.quantity,
       variantId: node.variantId,
@@ -125,7 +141,29 @@ export function splitOrderIntoVendorPackages(params: {
 
   const packages: OrderPackage[] = [];
 
-  for (const [, { displayName: vendor, items }] of vendorGroups.entries()) {
+  const shipped = new Map<number | string, number>();
+  const shipments = new Map<number | string, Map<AdminFulfillment, number>>();
+  for (const fulfillment of fulfillments || []) {
+    if (fulfillment.status !== 'success') continue;
+    for (const line of fulfillment.line_items || []) {
+      if (!(line.quantity > 0)) continue;
+      const variantKey = variantKeys.get(`gid://shopify/ProductVariant/${line.variant_id}`);
+      // When both records have IDs, a different line of the same variant must never count.
+      let key = variantKey;
+      if (line.id != null) {
+        if (lineIds.has(line.id)) key = line.id;
+        else if (typeof variantKey !== 'string') continue;
+      }
+      if (key == null) continue;
+      shipped.set(key, (shipped.get(key) ?? 0) + line.quantity);
+      if (!shipments.has(key)) shipments.set(key, new Map());
+      const units = shipments.get(key)!;
+      units.set(fulfillment, (units.get(fulfillment) ?? 0) + line.quantity);
+    }
+  }
+  const singleMaker = vendorGroups.size === 1;
+  const legacySingle = singleMaker && !(fulfillments || []).some(f => f.line_items?.length || f.status !== 'success');
+  for (const { displayName: vendor, items, required } of vendorGroups.values()) {
     const vendorSlug = getArtistSlug(vendor);
     const packageId = `${orderId}-${vendorSlug}`;
     const artistProfile = getArtistBySlug(vendorSlug, vendor);
@@ -137,33 +175,35 @@ export function splitOrderIntoVendorPackages(params: {
       artistStatusMap[vendorSlug] ||
       "";
 
-    const matched = (fulfillments || []).filter(f => f.status === 'success' && f.line_items?.some(line =>
-      items.some(item => item.variantId === `gid://shopify/ProductVariant/${line.variant_id}`)));
-    const shippedQuantities = new Map<string, number>();
-    for (const fulfillment of matched) for (const line of fulfillment.line_items || []) {
-      const id = `gid://shopify/ProductVariant/${line.variant_id}`;
-      shippedQuantities.set(id, (shippedQuantities.get(id) || 0) + line.quantity);
+    const matched = new Set<AdminFulfillment>();
+    const quantities = new Map<AdminFulfillment, number>();
+    let remainingQuantity = 0;
+    for (const [key, quantity] of required) {
+      remainingQuantity += Math.max(0, quantity - (shipped.get(key) ?? 0));
+      for (const [fulfillment, count] of shipments.get(key) || []) {
+        matched.add(fulfillment);
+        quantities.set(fulfillment, (quantities.get(fulfillment) ?? 0) + count);
+      }
     }
-    const required = new Map<string, number>();
-    for (const item of items) {
-      const key = item.variantId || 'unknown';
-      required.set(key, (required.get(key) || 0) + item.quantity);
-    }
-    const fullyShipped = [...required].every(([id, quantity]) => (shippedQuantities.get(id) || 0) >= quantity);
-    const fullyDelivered = fullyShipped && matched.every(f => f.shipment_status === 'delivered');
-    const wmsStatus = fullyDelivered || orderWmsStatus === 'delivered'
+    const parcels = [...quantities].flatMap(([f, quantity]) => f.tracking_number ? [{
+      number: f.tracking_number, company: f.tracking_company || 'Korea Post',
+      url: getCarrierTrackingUrl(f.tracking_number, f.tracking_company) || f.tracking_url || null,
+      quantity, delivered: f.shipment_status === 'delivered',
+    }] : []);
+    const fullyShipped = matched.size > 0 && [...required].every(([key, qty]) => (shipped.get(key) ?? 0) >= qty);
+    const fullyDelivered = fullyShipped && [...matched].every(f => f.shipment_status === 'delivered');
+    const legacyShipped = legacySingle && (orderFulfillmentStatus === 'FULFILLED' || orderWmsStatus === 'shipped');
+    // A maker's dispatch is inbound to the warehouse. Buyer delivery requires outbound evidence.
+    const preparation = aggregateWmsStatus('', [artistRawStatus === 'delivered' ? 'received' : artistRawStatus]);
+    const wmsStatus = fullyDelivered || (singleMaker && (legacySingle || (fullyShipped && matched.size === 1)) && orderWmsStatus === 'delivered')
       ? 'delivered'
-      : fullyShipped || orderFulfillmentStatus === 'FULFILLED' || orderWmsStatus === 'shipped'
-        ? 'shipped'
-        : aggregateWmsStatus('', artistRawStatus ? [artistRawStatus] : [], null);
+      : fullyShipped || legacyShipped ? 'shipped' : preparation;
     const { step } = getOrderStep(orderFulfillmentStatus || '', wmsStatus);
 
-    // Never attach another maker's tracking to an unfulfilled group.
-    const shipment = matched.find(f => f.tracking_number);
-    const canUseOrderTracking = orderFulfillmentStatus === 'FULFILLED' || ['shipped', 'delivered'].includes(orderWmsStatus || '');
+    const shipment = [...matched].find(f => f.tracking_number);
     const source = shipment ? {
       number: shipment.tracking_number, company: shipment.tracking_company, url: shipment.tracking_url,
-    } : canUseOrderTracking ? orderTracking : null;
+    } : legacySingle ? orderTracking : null;
     const tracking = source?.number && ['shipped', 'delivered'].includes(wmsStatus) ? {
       number: source.number, company: source.company || 'Korea Post',
       url: getCarrierTrackingUrl(source.number, source.company) || source.url || null,
@@ -178,7 +218,9 @@ export function splitOrderIntoVendorPackages(params: {
       step,
       wmsStatus,
       tracking,
-      deliveredAt: wmsStatus === "delivered" ? deliveredAt : null,
+      shipments: parcels,
+      remainingQuantity: legacyShipped ? 0 : remainingQuantity,
+      deliveredAt: singleMaker && wmsStatus === "delivered" ? deliveredAt : null,
     });
   }
 

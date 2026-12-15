@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from './AuthProvider';
+import { InquiryPhotoPicker, messageBody, type DraftPhoto } from './InquiryPhotoPicker';
+import InquiryThumbnail from './InquiryThumbnail';
 import SupportFaqIntro, { InquiryPrivacyNotice } from './SupportFaqIntro';
 import { createInquiryRequestKey, mergeInquiryMessages } from '../../lib/inquiries/clientDelivery';
 import { useInquirySignals } from '../../lib/inquiries/useInquirySignals';
@@ -19,6 +21,7 @@ interface InquiryMessage {
   attachment_url?: string | null;
   created_at: string;
   is_read?: boolean;
+  client_request_id?: string | null;
 }
 
 interface InquiryThread {
@@ -40,9 +43,6 @@ export interface ProductContext {
   artist?: string;
   artistSlug?: string;
   variantTitle?: string;
-  selectedOptions?: Record<string, string>;
-  price?: string;
-  currency?: string;
 }
 
 const STORAGE_TOKEN_KEY = 'blank_seoul_inquiry_token';
@@ -113,13 +113,12 @@ export default function ConciergeChat() {
   // 입력 필드 상태
   const [inputMessage, setInputMessage] = useState('');
   const [contactFormOpen, setContactFormOpen] = useState(false);
-  const [faqQuestion, setFaqQuestion] = useState<string | null>(null);
   const [faqSession, setFaqSession] = useState(0);
   const inquiryInputRef = useRef<HTMLTextAreaElement>(null);
   const composingMessageRef = useRef(false);
   const guestNameRef = useRef<HTMLInputElement>(null);
-  const faqPrefix = faqQuestion ? `FAQ topic: ${faqQuestion}\n\n` : '';
-  const inquiryLimit = 5000 - faqPrefix.length;
+  const inquiryLimit = 5000;
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [guestName, setGuestName] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
@@ -130,6 +129,11 @@ export default function ConciergeChat() {
   const [productContext, setProductContext] = useState<ProductContext | null>(null);
   const [pendingContext, setPendingContext] = useState<{ product: ProductContext | null } | null>(null);
   const [composingNew, setComposingNew] = useState(false);
+  const photoScope = !activeToken || composingNew ? 'new:' + (productContext?.handle || productContext?.title || '') : activeToken;
+  const [photoDraft, setPhotoDraft] = useState<{ scope: string; photo: DraftPhoto } | null>(null);
+  const photo = photoDraft?.scope === photoScope ? photoDraft.photo : null;
+  const photoPicker = <InquiryPhotoPicker photo={photo} disabled={isSending || !!pendingContext} onError={setSendError}
+    onChange={next => setPhotoDraft(next ? { scope: photoScope, photo: next } : null)} />;
   const existingDraftRef = useRef('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
@@ -197,7 +201,6 @@ export default function ConciergeChat() {
         setComposingNew(Boolean(tokenRef.current));
         setPendingContext(null);
         setProductContext(null);
-        setFaqQuestion(null);
         setFaqSession(value => value + 1);
         setContactFormOpen(false);
         setSendError('');
@@ -209,7 +212,6 @@ export default function ConciergeChat() {
       }
       else if (requested) {
         setProductContext(requested);
-        setFaqQuestion(null);
         setFaqSession(value => value + 1);
       }
       setIsOpen(true);
@@ -419,14 +421,14 @@ export default function ConciergeChat() {
   // 신규 문의 시작 (회원 또는 비회원)
   const handleStartInquiry = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputMessage.trim() || sendingRef.current || pendingContext) return;
+    if ((!inputMessage.trim() && !photo) || sendingRef.current || pendingContext) return;
 
     if (!isLoggedIn && !contactFormOpen) { setContactFormOpen(true); return; }
     sendingRef.current = true;
     setIsSending(true);
     setSendError('');
 
-    if (faqPrefix.length + inputMessage.trim().length > 5000) {
+    if (inputMessage.trim().length > 5000) {
       setSendError(`Please shorten your message to ${inquiryLimit} characters.`);
       sendingRef.current = false;
       setIsSending(false);
@@ -454,25 +456,11 @@ export default function ConciergeChat() {
       localStorage.setItem(STORAGE_GUEST_EMAIL, effectiveEmail);
     }
 
-    // 상품/작가 컨텍스트를 스레드 제목으로 정밀 구성
-    let enrichedTitle = productContext?.title || null;
-    if (productContext) {
-      if (productContext.type === 'artist') {
-        enrichedTitle = `Maker / Brand: ${productContext.title}`;
-      } else {
-        const parts: string[] = [productContext.title];
-        const options = Object.entries(productContext.selectedOptions || {}).map(([name, value]) => `${name}: ${value}`).join(', ');
-        const variant = productContext.variantTitle || options;
-        if (variant) parts.push(`(${variant})`);
-        if (productContext.artist) {
-          parts.push(`by ${productContext.artist}`);
-        }
-        if (productContext.price) {
-          parts.push(`· ${productContext.currency || 'USD'} ${productContext.price}`);
-        }
-        enrichedTitle = parts.join(' ');
-      }
-    }
+    const inquiryTitle = productContext?.type === 'artist'
+      ? `Maker / Brand: ${productContext.title}`
+      : productContext?.variantTitle && productContext.variantTitle !== 'Default Title'
+        ? `${productContext.title} (${productContext.variantTitle})`
+        : productContext?.title || null;
 
     const effectiveHandle =
       productContext?.handle ||
@@ -481,8 +469,8 @@ export default function ConciergeChat() {
     const payload = {
           customerName: effectiveName,
           customerEmail: effectiveEmail,
-          message: faqPrefix + inputMessage.trim(),
-          productTitle: enrichedTitle,
+          message: inputMessage.trim(),
+          productTitle: inquiryTitle,
           productHandle: effectiveHandle,
           productImageUrl: productContext?.imageUrl || null,
           artistName: productContext?.artist || (productContext?.type === 'artist' ? productContext.title : null),
@@ -491,12 +479,11 @@ export default function ConciergeChat() {
 
     };
     nearBottomRef.current = true;
-    setOutgoingMessage(payload.message);
+    setOutgoingMessage(payload.message || 'Photo');
     setExpanded(true);
     try {
       const res = await fetch('/api/inquiries', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, honeypot, renderedAt, requestId: requestKey.current.get(['create', payload]) }),
+        method: 'POST', ...messageBody({ ...payload, honeypot, renderedAt, requestId: requestKey.current.get(['create', payload, photo?.key]) }, photo),
         signal: AbortSignal.timeout(15000),
       });
       const data = await res.json();
@@ -504,13 +491,14 @@ export default function ConciergeChat() {
         throw new Error(data.error || 'Failed to start inquiry');
       }
 
+      setPhotoDraft(null);
       requestKey.current.clear();
       const createdThread: InquiryThread = {
         id: data.threadId, status: 'ACTIVE', customer_name: effectiveName, customer_email: effectiveEmail,
-        product_title: enrichedTitle, product_handle: effectiveHandle, product_image_url: productContext?.imageUrl || null,
+        product_title: inquiryTitle, product_handle: effectiveHandle, product_image_url: productContext?.imageUrl || null,
       };
       createdConversationRef.current = { token: data.token, message: data.message, thread: createdThread };
-      rememberConversation({ token: data.token, title: enrichedTitle || payload.message.replace(/\s+/g, ' ').slice(0, 80), updatedAt: data.message.created_at, status: 'ACTIVE', unreadCount: 0 });
+      rememberConversation({ token: data.token, title: inquiryTitle || payload.message.replace(/\s+/g, ' ').slice(0, 80), updatedAt: data.message.created_at, status: 'ACTIVE', unreadCount: 0 });
       tokenRef.current = data.token;
       versionRef.current = null;
       setActiveToken(data.token);
@@ -519,7 +507,6 @@ export default function ConciergeChat() {
       setUnreadCount(0);
       setComposingNew(false);
       setContactFormOpen(false);
-      setFaqQuestion(null);
       setPendingContext(null);
       localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
       const currentUrl = new URL(window.location.href);
@@ -541,7 +528,7 @@ export default function ConciergeChat() {
 
   // 추가 메시지 전송
   const handleSendMessage = async () => {
-    if (!inputMessage.trim() || sendingRef.current || pendingContext) return;
+    if ((!inputMessage.trim() && !photo) || sendingRef.current || pendingContext) return;
 
     // Follow-ups keep the same conversation; the server reopens resolved inquiries.
     if (!activeToken) {
@@ -551,29 +538,57 @@ export default function ConciergeChat() {
 
     const text = inputMessage.trim();
     const token = activeToken;
+    const requestId = requestKey.current.get([token, text, photo?.key]);
     sendingRef.current = true;
     setIsSending(true); setSendError('');
     nearBottomRef.current = true;
-    setOutgoingMessage(text);
+    setOutgoingMessage(text || 'Photo');
     try {
-      const res = await fetch(`/api/inquiries/${token}/messages`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId: requestKey.current.get([token, text]), senderType: 'CUSTOMER', body: text }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok || !data.message) throw Error(data.error || 'Message could not be saved.');
-      requestKey.current.clear();
-      if (tokenRef.current === token) {
-        setMessages(prev => mergeInquiryMessages(prev, [data.message]));
-        draftsRef.current[token] = '';
-        rememberConversation({ token, title: activeThread?.product_title || '', updatedAt: data.message.created_at, status: 'ACTIVE', unreadCount });
-        setInputMessage(prev => prev.trim() === text ? '' : prev);
-        pollerRef.current?.refresh();
+      let saved: InquiryMessage | undefined;
+      try {
+        const res = await fetch(`/api/inquiries/${token}/messages`, {
+          method: 'POST', ...messageBody({ requestId, senderType: 'CUSTOMER', body: text }, photo),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok) saved = data.message;
+          if (!saved) throw Error('No message acknowledgement');
+        } else if (res.status >= 500 || res.status === 408) {
+          throw Error('Message acknowledgement unavailable');
+        }
+      } catch {
+        if (tokenRef.current !== token) return;
+        setConfirmingDelivery(true);
+        // The write can commit even when its HTTP response times out.
+        const confirmation = await fetch(`/api/inquiries/${token}`, {
+          cache: 'no-store', signal: AbortSignal.timeout(5000),
+        });
+        if (confirmation.ok) {
+          const data = await confirmation.json();
+          if (data.ok && data.thread?.id && Array.isArray(data.messages)) {
+            saved = data.messages.find((row: InquiryMessage) =>
+              row.thread_id === data.thread.id && row.sender_type === 'CUSTOMER' &&
+              row.client_request_id === requestId,
+            );
+          }
+        }
       }
+      if (!saved) throw Error('Message delivery unconfirmed');
+      if (tokenRef.current !== token) return;
+      setPhotoDraft(null);
+      requestKey.current.clear();
+      const message = saved;
+      setMessages(prev => mergeInquiryMessages(prev, [message]));
+      draftsRef.current[token] = '';
+      rememberConversation({ token, title: activeThread?.product_title || '', updatedAt: saved.created_at, status: 'ACTIVE', unreadCount });
+      setInputMessage(prev => prev.trim() === text ? '' : prev);
+      pollerRef.current?.refresh();
     } catch {
-      setSendError('We could not confirm delivery. Your message is kept here; press Send to retry safely.');
-    } finally { sendingRef.current = false; setIsSending(false); setOutgoingMessage(null); }
+      if (tokenRef.current === token) {
+        setSendError('We could not confirm delivery. Your message is kept here; press Send to retry safely.');
+      }
+    } finally { sendingRef.current = false; setConfirmingDelivery(false); setIsSending(false); setOutgoingMessage(null); }
   };
 
   // Desktop Enter submits; touch-first devices keep Return for multiline input.
@@ -583,7 +598,7 @@ export default function ConciergeChat() {
     if (composingMessageRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (window.matchMedia?.('(pointer: coarse)').matches) return;
     event.preventDefault();
-    if (event.repeat || sendingRef.current || pendingContext || !inputMessage.trim()) return;
+    if (event.repeat || sendingRef.current || pendingContext || (!inputMessage.trim() && !photo)) return;
     if (event.currentTarget.form) event.currentTarget.form.requestSubmit();
     else void handleSendMessage();
   };
@@ -604,7 +619,6 @@ export default function ConciergeChat() {
       setInputMessage('');
     }
     setContactFormOpen(false);
-    setFaqQuestion(null);
     setExpanded(false);
     setProductContext(pendingContext.product);
     setFaqSession(value => value + 1);
@@ -633,14 +647,7 @@ export default function ConciergeChat() {
     : contextHandle?.startsWith('artists/') ? `/artists/${encodeURIComponent(contextHandle.slice(8))}`
     : contextHandle ? `/product/${encodeURIComponent(contextHandle)}`
     : displayContext?.artistSlug ? `/artists/${encodeURIComponent(displayContext.artistSlug)}` : null;
-  // Only catalog images; stored client-provided URLs must not become tracking pixels.
-  const contextImage = (() => {
-    try {
-      if (!displayContext?.imageUrl) return null;
-      const url = new URL(displayContext.imageUrl, 'https://blankseoul.com');
-      return url.protocol === 'https:' && (url.hostname === 'cdn.shopify.com' || url.hostname === 'blankseoul.com') ? url.href : null;
-    } catch { return null; }
-  })();
+  const productHandle = contextHandle && /^[\p{Letter}\p{Number}_-]+$/u.test(contextHandle) ? contextHandle : undefined;
   const newInquiry = !activeToken || composingNew;
   const panelExpanded = showHistory || expanded || !newInquiry || contactFormOpen || Boolean(pendingContext);
   const panelStyle = {
@@ -651,7 +658,6 @@ export default function ConciergeChat() {
     } : {}),
   } as React.CSSProperties;
   const selectFaq = (question: string | null) => {
-    setFaqQuestion(question);
     if (question) setExpanded(true);
   };
 
@@ -718,7 +724,7 @@ export default function ConciergeChat() {
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-3">
+        {(activeToken || history.length > 0 || showHistory) && <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-3">
           <button type="button" disabled={isSending} className="min-h-11 px-1 text-sm font-medium disabled:opacity-50"
             onClick={() => setShowHistory(value => !value)}>{showHistory ? '← Back' : '← Your inquiries'}</button>
           {showHistory && <button type="button" className="min-h-11 px-1 text-sm font-semibold" onClick={() => {
@@ -727,9 +733,9 @@ export default function ConciergeChat() {
               if (activeToken) draftsRef.current[activeToken] = inputMessage;
             }
             setInputMessage(''); setComposingNew(Boolean(activeToken)); setPendingContext(null); setProductContext(null);
-            setFaqQuestion(null); setFaqSession(value => value + 1); setContactFormOpen(false); setSendError(''); setShowHistory(false);
+            setFaqSession(value => value + 1); setContactFormOpen(false); setSendError(''); setShowHistory(false);
           }}>New inquiry</button>}
-        </div>
+        </div>}
         {showHistory ? <div className="min-h-0 flex-1 overflow-y-auto bg-[#FAF9F7] p-4">
           <h4 className="text-base font-semibold">Your inquiries</h4>
           <p className="mt-1 mb-4 text-xs leading-relaxed text-zinc-500">Saved on this browser. Open a conversation to check for new replies.</p>
@@ -766,10 +772,9 @@ export default function ConciergeChat() {
         {activeToken && !composingNew && !pendingContext && <button disabled={isSending} className="px-4 py-2 text-xs underline" onClick={() => setPendingContext({ product: null })}>Start a different inquiry</button>}
         {displayContext && (
           <div aria-label="Inquiry context" className="shrink-0 flex items-center gap-3 border-b border-zinc-200 bg-[#F8F7F4] px-4 py-2">
-            {contextImage && !failedImages[contextImage] ? <img src={contextImage} alt="" referrerPolicy="no-referrer"
-              onError={() => setFailedImages(prev => ({ ...prev, [contextImage]: true }))}
-              className="h-12 w-12 shrink-0 rounded-lg border border-zinc-200 object-cover" />
-              : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-200 text-zinc-600">◇</span>}
+            {isOpen && <InquiryThumbnail key={JSON.stringify([contextHandle, displayContext.imageUrl])}
+              imageUrl={displayContext.imageUrl}
+              isProduct={!!productHandle || displayContext.type === 'product'} savedHandle={newInquiry ? undefined : productHandle} />}
             <div className="min-w-0 flex-1 text-xs">
               <span className="text-zinc-500">Inquiry about</span>
               {contextHref ? <a href={contextHref} target="_blank" rel="noopener noreferrer" className="mt-0.5 line-clamp-2 font-semibold text-zinc-900 underline underline-offset-2">{displayContext.title}<span className="sr-only"> (opens in a new tab)</span></a>
@@ -794,8 +799,8 @@ export default function ConciergeChat() {
           }}
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAF9F7] flex flex-col p-4 gap-3">
           {newInquiry && !outgoingMessage ? (
-            <SupportFaqIntro key={faqSession}
-              contextType={productContext?.type} onContact={selectFaq} />
+            <><p className="text-sm text-zinc-700">How can we help?</p><details key={faqSession}><summary className="min-h-11 cursor-pointer text-sm font-medium">Quick answers</summary><SupportFaqIntro
+              contextType={productContext?.type} onContact={selectFaq} /></details></>
           ) : newInquiry ? null : messages.length === 0 && !outgoingMessage ? (
             <div className="text-center py-8 text-sm text-zinc-500" role="status">
               {historyLoadFailed ? <>
@@ -850,7 +855,7 @@ export default function ConciergeChat() {
                           >
                             <img
                               src={detectedImageUrl}
-                              alt="Studio Sample"
+                              alt="Conversation photo"
                               onError={() => setFailedImages((prev) => ({ ...prev, [detectedImageUrl]: true }))}
                               className="max-w-[220px] max-h-[180px] rounded-lg object-cover border border-zinc-200 group-hover:opacity-90 transition-opacity"
                             />
@@ -861,7 +866,7 @@ export default function ConciergeChat() {
                         )}
                       </div>
                     )}
-                    {cleanText && <div className="whitespace-pre-wrap">{cleanText}</div>}
+                    {cleanText && <div dir="auto" className="whitespace-pre-wrap">{cleanText}</div>}
                   </div>
                   <span className="text-[9.5px] text-zinc-400 px-1">
                     {isCustomer && 'Sent · '}
@@ -873,10 +878,10 @@ export default function ConciergeChat() {
           )}
           {outgoingMessage && <div className="flex max-w-[85%] flex-col items-end gap-1 self-end" aria-label="Outgoing message">
             <span className="px-1 text-[10.5px] font-medium text-zinc-500">You</span>
-            <div className="whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-zinc-800 p-3 text-[13px] leading-relaxed text-white">{outgoingMessage}</div>
+            <div dir="auto" className="whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-zinc-800 p-3 text-[13px] leading-relaxed text-white">{outgoingMessage}</div>
             <span role="status" className="flex items-center gap-1.5 px-1 text-xs text-zinc-500">
               <span aria-hidden="true" className="h-3 w-3 rounded-full border-2 border-zinc-300 border-t-zinc-700 animate-spin motion-reduce:animate-none" />
-              Sending…
+              {confirmingDelivery ? 'Confirming delivery…' : 'Sending…'}
             </span>
           </div>}
           {!composingNew && activeThread?.status === 'RESOLVED' && (
@@ -895,13 +900,15 @@ export default function ConciergeChat() {
 
         {newInquiry && <form onSubmit={handleStartInquiry} className="min-h-0 max-h-[75%] overflow-y-auto border-t border-zinc-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
           <input type="text" name="website_url" value={honeypot} onChange={e => setHoneypot(e.target.value)} hidden tabIndex={-1} autoComplete="off" />
+          {!isLoggedIn && <p className="text-xs text-zinc-600">We’ll email you when we reply.</p>}
           {!isLoggedIn && contactFormOpen && !isSending && <div className="grid grid-cols-2 gap-2">
             <label className="text-xs text-zinc-600">Your name *<input id="support-guest-name" ref={guestNameRef} required autoComplete="name" maxLength={200} value={guestName} onChange={e => setGuestName(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-zinc-300 px-2 text-base md:text-sm" /></label>
             <label className="text-xs text-zinc-600">Your email *<input id="support-guest-email" type="email" required autoComplete="email" maxLength={254} value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-zinc-300 px-2 text-base md:text-sm" /></label>
           </div>}
           <div className="flex items-end gap-2 rounded-2xl border border-zinc-300 bg-white p-2 focus-within:border-zinc-800 focus-within:ring-1 focus-within:ring-zinc-800">
+            {photoPicker}
             <label htmlFor="support-new-message" className="sr-only">Your message</label>
-            <textarea id="support-new-message" ref={inquiryInputRef} required disabled={isSending} rows={2} maxLength={inquiryLimit}
+            <textarea dir="auto" id="support-new-message" ref={inquiryInputRef} required={!photo} disabled={isSending} rows={2} maxLength={inquiryLimit}
               value={isSending ? '' : inputMessage} onChange={e => setInputMessage(e.target.value)} placeholder={isSending ? 'Sending your message…' : 'Message support…'}
               enterKeyHint="enter" inputMode="text"
               onCompositionStart={() => { composingMessageRef.current = true; }}
@@ -909,7 +916,7 @@ export default function ConciergeChat() {
               onKeyDown={handleMessageKeyDown}
               aria-describedby={inputMessage.length >= inquiryLimit - 500 ? 'support-new-limit' : undefined}
               className="block min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-base md:text-sm focus:outline-none" />
-            <button type="submit" disabled={isSending || !!pendingContext || !inputMessage.trim() || inputMessage.trim().length > inquiryLimit}
+            <button type="submit" disabled={isSending || !!pendingContext || (!inputMessage.trim() && !photo) || inputMessage.trim().length > inquiryLimit}
               className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white disabled:bg-zinc-100 disabled:text-zinc-400 focus-visible:outline-2 focus-visible:outline-offset-2">
               {!isLoggedIn && !contactFormOpen && !isSending ? 'Continue' : <>
                 <span className="sr-only">{isSending ? 'Sending…' : 'Send to support'}</span>
@@ -925,7 +932,8 @@ export default function ConciergeChat() {
           <div className="min-h-0 max-h-[65%] overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white border-t border-zinc-200 flex flex-col gap-1.5">
             {sendError && <p role="alert" className="text-sm text-red-700">{sendError}</p>}
             <div className="flex items-end gap-2 rounded-2xl border border-zinc-300 bg-white p-2 focus-within:border-zinc-800 focus-within:ring-1 focus-within:ring-zinc-800">
-              <textarea
+              {photoPicker}
+              <textarea dir="auto"
                 rows={2}
                 aria-label="Message to Blank Seoul support"
                 maxLength={5000}
@@ -939,13 +947,13 @@ export default function ConciergeChat() {
                 placeholder={
                   isSending ? 'Sending your message…' : activeThread?.status === 'RESOLVED'
                     ? 'Follow up on this issue...'
-                    : 'Type your reply in English...'
+                    : 'Type your reply…'
                 }
                 className="flex-1 min-w-0 resize-none bg-transparent px-1 py-1 text-base md:text-sm focus:outline-none"
               />
               <button
                 onClick={handleSendMessage}
-                disabled={isSending || !!pendingContext || !inputMessage.trim()}
+                disabled={isSending || !!pendingContext || (!inputMessage.trim() && !photo)}
                 className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white disabled:bg-zinc-100 disabled:text-zinc-400 focus-visible:outline-2 focus-visible:outline-offset-2"
               >
                 <span className="sr-only">{isSending ? 'Sending…' : 'Send'}</span>

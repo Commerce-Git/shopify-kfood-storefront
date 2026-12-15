@@ -9,7 +9,8 @@ interface InquiryPollerOptions {
 
 export function createInquiryPoller(options: InquiryPollerOptions) {
   const schedule = options.schedule ?? ((callback, delayMs) => {
-    const timer = setTimeout(callback, delayMs);
+    // Spread fallback reads when many clients lose their subscription together.
+    const timer = setTimeout(callback, delayMs + Math.floor(Math.random() * delayMs * 0.2));
     return () => clearTimeout(timer);
   });
   let open = options.initialOpen ?? false;

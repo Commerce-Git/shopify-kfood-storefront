@@ -28,15 +28,18 @@ export function useInquirySignals(endpoint: string | null, refresh: () => void |
     const available = () => !stopped && !disabled && navigator.onLine && document.visibilityState === 'visible';
     const disconnect = () => {
       generation++;
-      clearTimeout(timer); clearTimeout(hintTimer);
+      clearTimeout(timer); clearTimeout(hintTimer); hintTimer = undefined;
       request?.abort(); request = undefined;
       const previous = client; client = undefined;
       if (previous) void previous.removeAllChannels().then(() => previous.realtime.disconnect()).catch(() => previous.realtime.disconnect());
       if (!stopped) setReady(false);
     };
     const hint = () => {
-      clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => { if (available()) void synchronize(); }, 250);
+      if (hintTimer !== undefined) return;
+      hintTimer = setTimeout(() => {
+        hintTimer = undefined;
+        if (available()) void synchronize();
+      }, 250);
     };
     const retry = () => {
       disconnect();
