@@ -22,7 +22,7 @@
 <a id="order-lifecycle-verification"></a>
 ### 구매 → 주문 → 물류 → 정산 연결 검증 — 2026-11-06
 
-**후속 최신 상태:** 사용자 구현 요청과 TEST SQL 적용 승인으로 Admin의 LC01·LC02를 보강했다. 원자적 취소 RPC·영구 취소 기록·지연 주문 생성/활성 복원 방어를 구현하고 TEST DB에 적용했다. Admin 회귀 115개·Storefront 관련 18개, 실제 TEST의 롤백 검증 및 독립 연결의 두 이벤트 순서를 통과했다. 기존 업무 데이터 해시 일치·검증 행 정리를 확인했다. **앱 배포/운영 DB 적용은 남아 있으며 LC03은 별도 감사 실패 1개로 유지한다.** 구현·실행·배포 경계는 [Admin 원본](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#order-lifecycle-verification)과 [구현 증거](../../../blank-seoul-admin/.agent-bridge/shopify-cancellation-implementation.json)를 따른다. 아래 연결표·11개 중 6개 실패는 앞선 감사 시점의 증거다.
+**후속 최신 상태:** 사용자 구현 요청과 TEST SQL 적용 승인으로 Admin의 LC01·LC02를 보강했다. 원자적 취소 RPC·영구 취소 기록·지연 주문 생성/활성 복원 방어를 구현하고 TEST DB에 적용했다. Admin 회귀 115개·Storefront 관련 18개, 실제 TEST의 롤백 검증 및 독립 연결의 두 이벤트 순서를 통과했다. 기존 업무 데이터 해시 일치·검증 행 정리를 확인했다. **앱 배포/운영 DB 적용은 남아 있으며 LC03은 별도 감사 실패 1개로 유지한다.** 구현·실행·배포 경계는 [Admin 원본](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#order-lifecycle-verification)과 [구현 증거](../../../blank-seoul-admin/verification/shopify-cancellation-implementation.json)를 따른다. 아래 연결표·11개 중 6개 실패는 앞선 감사 시점의 증거다.
 
 **검증·문서 정리 완료, 플랫폼 전체 인수 완료 아님.** 이번 요청은 기존 증거 연결과 로컬 재현까지다. 제품 코드·공개 API·스키마·원격 설정을 변경하지 않았다. Storefront `ac702623`, Admin `f4c1c28a` 및 실행 시점 미커밋 파일을 기준으로 했고, 증거의 파일 해시가 검사한 실제 내용을 구분한다. 이후 다른 작업의 변경은 자동 검증된 것으로 보지 않는다.
 

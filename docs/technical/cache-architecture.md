@@ -75,13 +75,13 @@ Admin의 상품 동기화 후 홈페이지가 다음 접근에서 최신 데이�
      - `revalidatePath("/")`
   5. Route Handler에서 만료한 페이지는 다음 접근에서 다시 생성합니다. Admin의 상품 수정 API는 캐시 요청을 기다린 뒤 응답하므로 응답 종료로 요청이 중단되지 않습니다. 이미 열린 브라우저 화면은 재접근·새로고침이 필요하며, 변경 전에 localStorage에 담아 둔 장바구니 금액의 재동기화는 이 서버 캐시 계약에 포함하지 않습니다.
 
-설치된 Next.js16.2 문서의 `revalidatePath`·`revalidateTag`·`fetch` 규격을 기준으로 구현합니다. [검증 기록](../../../blank-seoul-admin/.agent-bridge/storefront-cache-verification-results.json)에 코드·실제 API·운영 방식의 로컬 화면·배포 검증을 구분합니다.
+설치된 Next.js16.2 문서의 `revalidatePath`·`revalidateTag`·`fetch` 규격을 기준으로 구현합니다. [검증 기록](../../../blank-seoul-admin/verification/storefront-cache-verification-results.json)에 코드·실제 API·운영 방식의 로컬 화면·배포 검증을 구분합니다.
 
 2026-10-14 첫 dev 버전의4회 시험에서는 이전 가격 잔류2회·첫 조회 반영2회를 확인했습니다. 조회 주소를 통일한 Storefront `51c70cf`·Admin `4394753`의 후속 dev 시험2회 중1회는 첫 조회와 마우스 클릭의 새 장바구니가153을 표시했고1회는 이전 가격이 남았습니다. 주소 통일만으로 지연이 해소됐다고 판정하지 않습니다.
 
 추가 시험에서는 **Shopify Admin API는153인데 캐시를 우회한 Storefront API 자체는34**인 시점을 함께 기록했습니다. 로컬 운영 방식의 요청별 상세 조회에서 외부 Storefront 가격이153으로 전파되자 화면도153이 됐고, 새 장바구니153·가격 하향 뒤 새 상세/새 장바구니34를 확인했습니다. 최종 사례에서는 최초 측정부터 약15초 동안 외부 API의 이전 가격이 관찰됐습니다. 외부 가격 전파의 즉시 일관성을 보장할 수 없으며, 요청별 상세 조회 수정은 아래 후속 dev 배포에서 검증했습니다. [Next.js fetch 규격](https://nextjs.org/docs/app/api-reference/functions/fetch)의 `no-store`는 Next.js 캐시를 우회하는 옵션이며 Shopify 내부 전파 지연까지 제거하는 기능은 아닙니다.
 
-**후속 dev 배포 검증 완료:** Storefront `86bb662`(`dpl_CcG57RcC49vdkKd5opu8Z9nHdcAg`)·Admin `4394753`의 실제 HTTPS API/브라우저에서 $34→$153→$34를 확인했습니다. 상향 첫 상세 응답은 `x-vercel-cache: MISS`, 상세/직접 Storefront/Admin 모두153이었고 마우스로 담은 새 장바구니도153이었습니다. 하향 후 새 구매자 컨텍스트의 상세/새 장바구니는34였습니다. 저장 뒤 별도 수동 캐시 요청은 없었습니다. 페이지 오류0개, 임시 TEST 상품·인증 사용자의 삭제, 기존 상품/작가 주문 해시 일치와 잔여 QA 상품0개를 확인했습니다. 이 시험의 완료는 dev 가격 반영·새 장바구니 범위이며 모든 지역의 즉시 외부 전파·기존 장바구니 재가격 산정·대규모 성능·운영 적용을 보장하지 않습니다. [실행 증거](../../../blank-seoul-admin/.agent-bridge/storefront-cache-verification-results.json)의 `deployedFollowupVerification`를 따릅니다.
+**후속 dev 배포 검증 완료:** Storefront `86bb662`(`dpl_CcG57RcC49vdkKd5opu8Z9nHdcAg`)·Admin `4394753`의 실제 HTTPS API/브라우저에서 $34→$153→$34를 확인했습니다. 상향 첫 상세 응답은 `x-vercel-cache: MISS`, 상세/직접 Storefront/Admin 모두153이었고 마우스로 담은 새 장바구니도153이었습니다. 하향 후 새 구매자 컨텍스트의 상세/새 장바구니는34였습니다. 저장 뒤 별도 수동 캐시 요청은 없었습니다. 페이지 오류0개, 임시 TEST 상품·인증 사용자의 삭제, 기존 상품/작가 주문 해시 일치와 잔여 QA 상품0개를 확인했습니다. 이 시험의 완료는 dev 가격 반영·새 장바구니 범위이며 모든 지역의 즉시 외부 전파·기존 장바구니 재가격 산정·대규모 성능·운영 적용을 보장하지 않습니다. [실행 증거](../../../blank-seoul-admin/verification/storefront-cache-verification-results.json)의 `deployedFollowupVerification`를 따릅니다.
 
 ## 배송 국가와 구매 가격
 
