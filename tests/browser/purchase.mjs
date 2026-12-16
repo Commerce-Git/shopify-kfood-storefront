@@ -13,6 +13,7 @@ const log = fs.openSync(path.join(output, 'server.log'), 'w');
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', ...(process.env.PURCHASE_TEST_WEBPACK === '1' ? ['--webpack'] : []), '-p', '3021'], {
   cwd: root, stdio: ['ignore', log, log], env: { ...process.env,
     STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live',
+    NEXT_PUBLIC_SITE_URL: 'http://localhost:3021',
     NEXT_PUBLIC_SUPABASE_URL: 'https://zijvqethklunvydtqmak.supabase.co',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-anon-key', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
     NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN: 'blank-seoul-dev.myshopify.com', NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN: 'test-token',
@@ -88,6 +89,65 @@ async function check(name,fn){await fn();checks.push(name);console.log('PASS',na
 const cart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('blank-seoul-cart')||'[]'));
 async function goto(path){await page.goto('http://localhost:3021'+path);await page.waitForLoadState('networkidle');}
 try{
+await check('Artist product links use public catalog handles and distinguish missing products from outages', async () => {
+  const base = 'http://localhost:3021/product/by-id/';
+  const link = await context.request.get(base + '65', { maxRedirects: 0 });
+  assert.equal(link.status(), 307);
+  assert.equal(new URL(link.headers().location, base).href, 'http://localhost:3021/us/product/qa-pouch-65');
+  assert.match(link.headers()['cache-control'], /no-store/);
+  for (const [id, status] of [['done', 404], ['0', 404], ['999', 404], ['998', 503]]) {
+    const response = await context.request.get(base + id);
+    assert.equal(response.status(), status);
+    assert.match(await response.text(), status === 404 ? /볼 수 없는 상품/ : /다시 시도/);
+  }
+});
+await check('Sitemaps, market links, social cards and selected offers use the public product address', async () => {
+  const origin = 'http://localhost:3021';
+  const seo = await browser.newContext({ userAgent:'Twitterbot/1.0', javaScriptEnabled:false });
+  try {
+    await seo.route('**/*', routeFixture);
+    const index=await seo.request.get(origin+'/sitemap.xml');
+    assert.equal(index.status(),200);
+    const contents=await index.text();
+    assert.match(contents,/sitemapindex/);
+    assert.doesNotMatch(contents,/market=fr/);
+    for (const market of ['us','de','nl','se']) {
+      assert.ok(contents.includes(origin+'/sitemap.xml?market='+market+'&amp;part=1'));
+      const sitemap=await seo.request.get(origin+'/sitemap.xml?market='+market+'&part=1');
+      const entries=await sitemap.text();
+      assert.equal(sitemap.status(),200);
+      assert.ok(entries.includes(origin+'/'+market+'/product/qa-pouch-1</loc>'));
+      assert.equal(entries.includes('/product/qa-pouch-65</loc>'),market!=='de');
+      assert.doesNotMatch(entries,/by-id|\?variant=/);
+    }
+    assert.match(await (await seo.request.get(origin+'/sitemap.xml?pages=1')).text(),/\/policies\/shipping/);
+    assert.equal((await seo.request.get(origin+'/sitemap.xml?market=fr&part=1')).status(),404);
+    assert.equal((await seo.request.get(origin+'/sitemap.xml?market=us&part=2')).status(),404);
+    const preview=await seo.newPage();
+    const canonical=origin+'/de/product/qa-pouch-1';
+    await preview.goto(canonical+'?variant=104');
+    assert.equal(await preview.locator('link[rel="canonical"]').getAttribute('href'),canonical);
+    assert.equal(await preview.locator('link[hreflang]').count(),4);
+    for(const [selector,value] of [
+      ['property="og:title"','Review Pouch 1'],['property="og:description"','Korean cotton pouch for local testing.'],
+      ['property="og:url"',canonical],['property="og:image"',origin+'/assets/blank_seoul_symbol.png'],
+      ['name="twitter:title"','Review Pouch 1'],['name="twitter:image"',origin+'/assets/blank_seoul_symbol.png'],
+    ]) assert.equal(await preview.locator('head meta['+selector+']').getAttribute('content'),value);
+    const data=await preview.locator('script[type="application/ld+json"]').evaluateAll(tags =>
+      tags.map(tag=>JSON.parse(tag.textContent)).find(item=>item['@type']==='Product'));
+    assert.equal(data.url,canonical);
+    assert.equal(data.sku,'QA-104');
+    assert.equal(data.offers.url,canonical);
+    assert.equal(data.offers.price,'54');
+    assert.equal(data.offers.availability,'https://schema.org/OutOfStock');
+    assert.equal(data.offers.shippingDetails.shippingDestination.addressCountry,'DE');
+    assert.equal(data.offers.hasMerchantReturnPolicy.applicableCountry,'DE');
+    const link=await seo.request.get(origin+'/product/by-id/1',{maxRedirects:0});
+    assert.equal(new URL(link.headers().location,origin).href,canonical);
+    await preview.goto(origin+'/collections');
+    await preview.locator('main a[href="/de/product/qa-pouch-1"]').first().waitFor();
+  } finally { await seo.close(); }
+});
 for (const width of [360, 390]) {
  await check(`Touch journey from home search to a saved bag at ${width}px`, async () => {
   const phone = await browser.newContext({viewport: {width, height: 844}, isMobile: true, hasTouch: true});
@@ -226,8 +286,8 @@ await check('Going back to the collection restores the active mobile Shop tab', 
   await goto('/collections');
   const shopTab = mobileNav.getByRole('link', { name: 'Shop', current: 'location' });
   await shopTab.waitFor();
-  await page.locator('main a[href="/product/qa-pouch-1"]').first().click();
-  await page.waitForURL('**/product/qa-pouch-1');
+  await page.locator('main a[href="/us/product/qa-pouch-1"]').first().click();
+  await page.waitForURL('**/us/product/qa-pouch-1');
   await mobileNav.waitFor({ state: 'detached' });
   await page.goBack();
   await page.waitForURL('**/collections');

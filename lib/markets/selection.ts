@@ -9,7 +9,8 @@ export function resolveCountry(active: string[], saved?: string, detected?: stri
 }
 
 export function countryProductPath(country: string, handle: string) {
-  return '/' + country.toLowerCase() + '/product/' + encodeURIComponent(handle);
+  const prefix = /^[a-z]{2}$/i.test(country) ? '/' + country.toLowerCase() : '';
+  return prefix + '/product/' + encodeURIComponent(handle);
 }
 
 export const preferenceOptions = { path: '/', maxAge: 31536000, sameSite: 'lax' as const, httpOnly: true };

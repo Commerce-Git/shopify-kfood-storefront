@@ -3,7 +3,7 @@
 import { ItemPriceNotice } from "../../components/BagPriceStatus";
 import React from "react";
 import Image from "next/image";
-import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import type { CartItem } from "@/lib/shopify/types";
 
 export interface ProductVariantOption {
@@ -85,13 +85,13 @@ export default function CartItemList({
                 {/* Upper Tier: Title, Option, and Top-Right Remove Button */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 pr-1">
-                    <Link
-                      href={`/product/${item.productHandle}`}
+                    <ProductLink
+                      handle={item.productHandle}
                       className="text-sm sm:text-base font-bold text-[#18181B] hover:text-[#C25E38] transition-colors line-clamp-2 block leading-snug"
                       style={{ fontFamily: "var(--font-heading)" }}
                     >
                       {item.title}
-                    </Link>
+                    </ProductLink>
                     <ItemPriceNotice id={item.variantId} />
                   </div>
 

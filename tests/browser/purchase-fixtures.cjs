@@ -4,10 +4,22 @@ const variants = [variant(101, 'Blue', 'S', 5, 33), variant(102, 'Blue', 'M', 2,
 const products = Array.from({length: 65}, (_,i) => ({ id: `gid://shopify/Product/${i+1}`, handle: `qa-pouch-${i+1}`, title: `Review Pouch ${i+1}`, description: 'Korean cotton pouch for local testing.', descriptionHtml: '<p>Korean cotton pouch for local testing.</p>', tags: ['material:Cotton'], vendor: 'QA Studio', productType: 'Bags & Pouches', availableForSale: true, images: {edges:[{node:image}]}, priceRange: {minVariantPrice:{amount:'33.00',currencyCode:'USD'},maxVariantPrice:{amount:'44.00',currencyCode:'USD'}}, variants:{pageInfo:{hasNextPage:false,endCursor:null},edges:variants.map(node=>({node}))} }));
 function page(first=48, after, source=products) { const start=Number(after||0);const data=source.slice(start,start+first);return {pageInfo:{hasNextPage:start+first<source.length,endCursor:String(start+data.length)},edges:data.map((node,i)=>({cursor:String(start+i+1),node}))}; }
 function graphql(query, variables={}) {
+ if (query.includes('SitemapProducts')) {
+   const nodes=products.slice(0,variables.country==='DE'?64:65).map(p=>({
+     handle:p.handle, createdAt:'2026-01-01T00:00:00Z', updatedAt:'2026-02-10T00:00:00Z', featuredImage:image,
+   }));
+   return {data:{products:{nodes,pageInfo:{hasNextPage:false,endCursor:null}}}};
+ }
+ if (query.includes('GetPublishedProductHandle')) {
+   if (variables.id === 'gid://shopify/Product/998') return {errors:[{message:'Test catalog outage'}]};
+   const product = products.find(p=>p.id===variables.id);
+   return {data:{node:product ? {id:product.id,handle:product.handle} : null}};
+ }
  if (query.includes('GetSavedProducts')) return {data:{nodes:variables.ids.map(id=>products.find(p=>p.id===id)||null)}};
  if (query.includes('GetVariantStock')) return {data:{node:variants.find(v=>v.id===variables.id)||null}};
  if (query.includes('GetProductByHandle')) {
    const product = structuredClone(products.find(p => p.handle === variables.handle) ?? null);
+   if (product) for (const {node} of product.variants.edges) node.sku='QA-'+node.id.split('/').pop();
    if (product && variables.country === 'DE') {
      for (const {node} of product.variants.edges) node.price.amount = String(Number(node.price.amount) + 10);
      for (const price of Object.values(product.priceRange)) price.amount = String(Number(price.amount) + 10);

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useSyncExternalStore, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   getWishlist,
@@ -401,12 +402,12 @@ function WishlistContent() {
                           >
                             {product.artistName}
                           </Link>
-                          <Link
-                            href={`/product/${product.handle}`}
+                          <ProductLink
+                            handle={product.handle}
                             className="text-xs sm:text-sm font-bold text-[#18181B] hover:text-[#C25E38] transition-colors mt-1 block line-clamp-2 leading-snug"
                           >
                             {product.title}
-                          </Link>
+                          </ProductLink>
                           <p className="text-xs sm:text-sm font-extrabold text-[#18181B] mt-2">
                             {product.price}
                           </p>
@@ -424,12 +425,12 @@ function WishlistContent() {
                             <span>{isInCart ? "✓ Added to Cart" : "+ Add to Cart"}</span>
                           </button>
                         ) : (
-                          <Link
-                            href={`/product/${product.handle}`}
+                          <ProductLink
+                            handle={product.handle}
                             className="w-full py-2.5 rounded-xl text-xs font-bold bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors text-center block"
                           >
                             View Details
-                          </Link>
+                          </ProductLink>
                         )}
                       </div>
                     </div>
@@ -560,9 +561,9 @@ function WishlistContent() {
                           {works.length > 0 ? (
                             <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
                               {works.map((work) => (
-                                <Link
+                                <ProductLink
                                   key={work.id}
-                                  href={`/product/${work.handle}`}
+                                  handle={work.handle}
                                   className="group flex flex-col cursor-pointer active:scale-[0.97] transition-transform select-none"
                                 >
                                   {/* Clean Edge-to-Edge Image Container (Expanded surface area) */}
@@ -589,7 +590,7 @@ function WishlistContent() {
                                       {work.price}
                                     </p>
                                   </div>
-                                </Link>
+                                </ProductLink>
                               ))}
 
                               {/* If fewer than 3 works, clean subtle placeholder */}

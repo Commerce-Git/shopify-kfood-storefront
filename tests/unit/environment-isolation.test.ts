@@ -4,7 +4,6 @@ import fs from "node:fs";
 import vm from "node:vm";
 import crypto from "node:crypto";
 import ts from "typescript";
-import { configuredPreviewOrigin, isTrustedPreviewMessage } from "../../lib/security/preview-origin.ts";
 import { generateUnsubscribeUrl, generateOneClickUnsubscribeApiUrl, verifyUnsubscribeToken } from "../../lib/unsubscribe.ts";
 
 test("unsubscribe links reject other environments, recipients and tampering", t => {
@@ -49,23 +48,6 @@ test("unsubscribe links reject other environments, recipients and tampering", t 
   assert.equal(new URL(generateUnsubscribeUrl("buyer@example.com")).origin, "http://localhost:3001");
   delete process.env.UNSUBSCRIBE_SECRET;
   assert.throws(() => generateUnsubscribeUrl("buyer@example.com"));
-});
-
-test("preview accepts only its configured origin and the actual embedding window", () => {
-  const origin = configuredPreviewOrigin("https://admin-preview.example.com/");
-  const parent = {} as Window, other = {} as Window;
-  assert.ok(isTrustedPreviewMessage({ origin: origin!, source: parent }, origin, parent, null));
-  assert.ok(isTrustedPreviewMessage({ origin: origin!, source: parent }, origin, null, parent));
-  assert.equal(isTrustedPreviewMessage({ origin: origin!, source: other }, origin, parent, null), false);
-  assert.equal(isTrustedPreviewMessage({ origin: origin!, source: null }, origin, parent, null), false);
-  for (const bad of ["", "null", "https://admin-preview.example.com.evil.test", "https://other.vercel.app", "https://localhost.evil.test"]) {
-    assert.equal(isTrustedPreviewMessage({ origin: bad, source: parent }, origin, parent, null), false);
-  }
-  for (const bad of [undefined, "", "https://user@example.com", "https://admin.example.com/path", "http://admin.example.com", "https://admin.example.com?x=1"]) {
-    assert.equal(configuredPreviewOrigin(bad), null);
-  }
-  assert.equal(configuredPreviewOrigin("http://localhost:3003"), "http://localhost:3003");
-  assert.equal(isTrustedPreviewMessage({ origin: origin!, source: parent }, null, parent, null), false);
 });
 
 type Row = { id: string; access_token: string; expires_at: string };

@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import { formatPrice, isProductSoldOut } from "@/lib/shopify/api";
 import type { ProductCardData } from "@/lib/shopify/types";
 import WishlistHeartOverlay from "@/app/components/WishlistHeartOverlay";
@@ -37,8 +37,8 @@ export default function ProductCard({
             isSoldOut ? "opacity-85" : ""
           }`}
         >
-          <Link
-            href={`/product/${product.handle}`}
+          <ProductLink
+            handle={product.handle}
             className="relative block w-full h-full"
             tabIndex={-1}
             aria-hidden="true"
@@ -68,7 +68,7 @@ export default function ProductCard({
             )}
 
             <div className="absolute inset-0 bg-black/0 group-hover:bg-black/4 transition-colors" />
-          </Link>
+          </ProductLink>
 
           {/* Client Island: Interactive Wishlist Heart Button */}
           <WishlistHeartOverlay
@@ -90,9 +90,9 @@ export default function ProductCard({
             className="font-semibold text-dark text-sm line-clamp-2 mb-2 group-hover:text-[#C25E38] transition-colors"
             style={{ fontFamily: "var(--font-heading)" }}
           >
-            <Link href={`/product/${product.handle}`}>
+            <ProductLink handle={product.handle}>
               {product.title}
-            </Link>
+            </ProductLink>
           </h3>
           <span
             className="text-lg font-bold text-primary"

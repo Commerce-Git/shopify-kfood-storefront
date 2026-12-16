@@ -1,6 +1,7 @@
 import { requestMarket } from '@/lib/markets/request';
 import Image from "next/image";
 import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import type { Metadata } from "next";
 import { getAllProducts } from "@/lib/shopify/api";
 import { getEnrichedArtistBySlug, getEnrichedArtistsWithProducts, getArtistSlug } from "@/lib/artists";
@@ -168,8 +169,8 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
                 >
                   {/* Square Product Image */}
                   <div className="relative aspect-square rounded-2xl overflow-hidden bg-[#F5F0E6] border border-[#E8DFC8] shadow-2xs group-hover:shadow-md transition-all">
-                    <Link
-                      href={`/product/${product.handle}`}
+                    <ProductLink
+                      handle={product.handle}
                       className="block w-full h-full"
                     >
                       <Image
@@ -180,7 +181,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
                         className="object-cover transition-transform duration-500 group-hover:scale-106"
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/6 transition-colors" />
-                    </Link>
+                    </ProductLink>
                     <WishlistHeartOverlay productId={product.id} productHandle={product.handle} />
                   </div>
 
@@ -190,9 +191,9 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
                       className="text-xs sm:text-sm font-medium text-[#18181B] leading-tight line-clamp-1 group-hover:underline"
                       title={product.title}
                     >
-                      <Link href={`/product/${product.handle}`}>
+                      <ProductLink handle={product.handle}>
                         {product.title}
-                      </Link>
+                      </ProductLink>
                     </h3>
 
                     {/* Price */}

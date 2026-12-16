@@ -4,8 +4,9 @@ import test from "node:test";
 process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN = "unit-test.myshopify.com";
 process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN = "unit-test-token";
 
-import { fetchAllCatalogProducts, getProductByHandle, isProductSoldOut } from "../../lib/shopify/api.ts";
+import { fetchAllCatalogProducts, getProductByHandle, getPublishedProductHandle, isProductSoldOut } from "../../lib/shopify/api.ts";
 import type { ShopifyProduct } from "../../lib/shopify/types.ts";
+import { productSchema } from "../../lib/shopify/productSchema.ts";
 
 test("a sold-out first page of variants does not hide an available product", () => {
   const product = {
@@ -14,6 +15,26 @@ test("a sold-out first page of variants does not hide an available product", () 
   };
   assert.equal(isProductSoldOut(product), false);
   assert.equal(isProductSoldOut({ availableForSale: false }), true);
+});
+
+test("artist links resolve the current public handle by exact ID in the selected market", async t => {
+  const id = "9007199254740993";
+  const gid = "gid://shopify/Product/" + id;
+  let node: unknown = { id: gid, handle: "판매-상품", availableForSale: false };
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    const { query, variables } = JSON.parse(String(init.body));
+    assert.deepEqual(variables, { id: gid, country: "DE" });
+    assert.match(query, /@inContext\(country: \$country\)/);
+    assert.doesNotMatch(query, /variants|availableForSale/);
+    assert.equal(init.cache, "no-store");
+    return Response.json({ data: { node } });
+  });
+  assert.equal(await getPublishedProductHandle(id, "DE"), "판매-상품");
+  node = { id: gid, handle: "renamed" };
+  assert.equal(await getPublishedProductHandle(id, "DE"), "renamed");
+  for (node of [null, {}, { id: gid + "1", handle: "other" }, { id: gid, handle: "../account" }]) {
+    assert.equal(await getPublishedProductHandle(id, "DE"), null);
+  }
 });
 
 test("product detail reads current purchase prices without a persistent fetch cache", async () => {
@@ -171,7 +192,6 @@ test("fetchAllCatalogProducts breaks on stalled cursor to prevent infinite loop"
 });
 
 test("Product page JSON-LD schema does not contain store-wide aggregateRating or review", () => {
-  // Test schema structure contract for Task E
   const mockProduct = {
     id: "gid://shopify/Product/100",
     handle: "moon-jar",
@@ -187,35 +207,18 @@ test("Product page JSON-LD schema does not contain store-wide aggregateRating or
     variants: { edges: [{ node: { id: "gid://shopify/ProductVariant/100", title: "Default", image: null, compareAtPrice: null, selectedOptions: [], availableForSale: true, price: { amount: "280.00", currencyCode: "USD" } } }] },
   } satisfies ShopifyProduct;
 
-  const firstVariant = mockProduct.variants.edges[0]?.node;
-  const canonicalUrl = `https://blankseoul.com/product/${encodeURIComponent(mockProduct.handle)}`;
-
-  const jsonLd: Record<string, unknown> = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: mockProduct.title,
-    description: mockProduct.description.slice(0, 300),
-    image: mockProduct.images.edges.map((img) => img.node.url),
-    url: canonicalUrl,
-    sku: firstVariant?.id || mockProduct.id,
-    brand: {
-      "@type": "Brand",
-      name: mockProduct.vendor || "BLANK SEOUL",
-    },
-    offers: {
-      "@type": "Offer",
-      url: canonicalUrl,
-      price: firstVariant?.price.amount || "0.00",
-      priceCurrency: firstVariant?.price.currencyCode || "USD",
-      availability: "https://schema.org/InStock",
-    },
-  };
-
-  // Verify that store-wide reviews are strictly excluded from Product JSON-LD
+  const { jsonLd } = productSchema(mockProduct, 'NL', 'https://blankseoul.com');
+  assert.equal(jsonLd.url, 'https://blankseoul.com/nl/product/moon-jar');
+  assert.equal(jsonLd.offers.url, jsonLd.url);
+  assert.equal(jsonLd.sku, undefined, 'do not substitute a Shopify GID for a missing SKU');
+  assert.equal(jsonLd.material, 'White Porcelain');
+  assert.equal(jsonLd.countryOfOrigin.name, 'South Korea');
+  assert.equal(jsonLd.offers.shippingDetails.shippingDestination.addressCountry, 'NL');
+  assert.equal(jsonLd.offers.hasMerchantReturnPolicy.applicableCountry, 'NL');
   assert.equal("aggregateRating" in jsonLd, false);
   assert.equal("review" in jsonLd, false);
   assert.equal(jsonLd["@type"], "Product");
-  assert.equal((jsonLd.offers as { price: string })?.price, "280.00");
+  assert.equal(jsonLd.offers.price, "280.00");
 });
 
 test('product options follow every page, including variants after the first 100', async () => {

@@ -58,6 +58,7 @@ function productByHandleQuery(contextual: boolean) {
         edges {
           node {
             id
+            sku
             title
             availableForSale
             quantityAvailable

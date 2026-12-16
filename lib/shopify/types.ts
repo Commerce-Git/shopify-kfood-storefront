@@ -28,6 +28,7 @@ export interface ShopifyPrice {
 
 export interface ShopifyProductVariant {
   id: string;
+  sku?: string | null;
   title: string;
   availableForSale: boolean;
   quantityAvailable?: number | null;

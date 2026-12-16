@@ -2,16 +2,15 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { requestMarket } from '@/lib/markets/request';
 import { countryProductPath } from '@/lib/markets/selection';
+import { siteOrigin } from '@/lib/config/site';
 import { cache, Suspense } from "react";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import ProductInteractive from "@/app/components/ProductInteractive";
 import Reviews from "@/app/components/Reviews";
 import { unstable_cache } from "next/cache";
-import {
-  getProductByHandle,
-  getProductImages,
-} from "@/lib/shopify/api";
+import { getProductByHandle } from "@/lib/shopify/api";
+import { productSchema } from "@/lib/shopify/productSchema";
 
 // Purchase prices must not be served from an older ISR page or Shopify Data Cache.
 export const revalidate = 0;
@@ -66,14 +65,26 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const product = await getRequestProduct(decodedHandle);
 
   if (!product) {
-    return { title: "Product Not Found" };
+    return { title: "Product Not Found", robots: { index: false } };
   }
 
   const { country, countries } = await requestMarket();
+  const canonical = countryProductPath(country, product.handle);
+  const description = product.description.trim().slice(0, 160) || product.title;
+  const image = product.images.edges[0]?.node;
+  const images = [{
+    url: image?.url || '/assets/og-image.png',
+    alt: image?.altText || product.title,
+  }];
   return {
-    alternates: { canonical: countryProductPath(country, decodedHandle), languages: Object.fromEntries(countries.map(code => ['en-' + code, countryProductPath(code, decodedHandle)])) },
+    alternates: { canonical, languages: Object.fromEntries(countries.map(code => ['en-' + code, countryProductPath(code, product.handle)])) },
     title: product.title,
-    description: product.description.slice(0, 160),
+    description,
+    openGraph: {
+      type: 'website', siteName: 'Blank Seoul', title: product.title,
+      url: canonical, description, images,
+    },
+    twitter: { card: 'summary_large_image', title: product.title, description, images },
   };
 }
 
@@ -86,105 +97,14 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
     notFound();
   }
 
-  const images = getProductImages(product);
-
-  const requestedVariant = (await searchParams)?.variant;
-  const firstVariant = product.variants.edges.find(({node}) => node.id.split('/').pop() === requestedVariant)?.node
-    ?? product.variants.edges.find(({node}) => node.availableForSale)?.node ?? product.variants.edges[0]?.node;
   const { country } = await requestMarket();
-  const price = firstVariant?.price.amount || "0.00";
-  const currency = firstVariant?.price.currencyCode || "USD";
-  const isAvailable = product.availableForSale !== false;
-  const materialTag = product.tags
-    ?.find((t) => t.toLowerCase().startsWith("material:"))
-    ?.split(":")[1]
-    ?.trim();
-
-  const canonicalUrl = `https://blankseoul.com${countryProductPath(country, decodedHandle)}`;
-
-  // 2026 Google Merchant Listings & GEO Schema: Product is always indexed regardless of review count
-  const jsonLd: Record<string, unknown> = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: product.title,
-    description: product.description.slice(0, 300),
-    image: images.map((img) => img.url),
-    url: canonicalUrl,
-    sku: firstVariant?.id || product.id,
-    brand: {
-      "@type": "Brand",
-      name: product.vendor || "BLANK SEOUL",
-    },
-    category: product.productType || "Korean Products",
-    countryOfOrigin: {
-      "@type": "Country",
-      name: "South Korea",
-    },
-    offers: {
-      "@type": "Offer",
-      url: canonicalUrl,
-      price: price,
-      priceCurrency: currency,
-      itemCondition: "https://schema.org/NewCondition",
-      availability: isAvailable
-        ? "https://schema.org/InStock"
-        : "https://schema.org/OutOfStock",
-      seller: {
-        "@type": "Organization",
-        name: "BLANK SEOUL",
-      },
-      shippingDetails: {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: "0.00",
-          currency: currency,
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: country,
-        },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: {
-            "@type": "QuantitativeValue",
-            minValue: 1,
-            maxValue: 2,
-            unitCode: "d",
-          },
-          transitTime: {
-            "@type": "QuantitativeValue",
-            minValue: 7,
-            maxValue: 14,
-            unitCode: "d",
-          },
-        },
-      },
-      hasMerchantReturnPolicy: {
-        "@type": "MerchantReturnPolicy",
-        applicableCountry: "US",
-        returnPolicyCategory:
-          "https://schema.org/MerchantReturnFiniteReturnWindow",
-        merchantReturnDays: 30,
-        returnMethod: "https://schema.org/ReturnByMail",
-        returnFees: "https://schema.org/ReturnFeesCustomerResponsibility",
-      },
-    },
-  };
-
-  if (materialTag) {
-    jsonLd.material = materialTag;
-  }
-
-  // Task E: Single Product JSON-LD must NOT include store-wide reviews or aggregate ratings.
-  // Per Google Merchant & Schema.org guidelines, aggregateRating on a Product must only reflect
-  // reviews specific to that product. Store-wide reviews are rendered in the UI with clear labelling.
+  const { jsonLd, firstVariant } = productSchema(product, country, siteOrigin, (await searchParams)?.variant);
 
   return (
     <div className="flex-1 bg-[#FBF9F5]">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       {/* Breadcrumb */}
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4">

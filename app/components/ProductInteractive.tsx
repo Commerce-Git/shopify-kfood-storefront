@@ -15,7 +15,6 @@ import ConciergeTriggerButton from "./ConciergeTriggerButton";
 
 interface ProductInteractiveProps {
   product: ShopifyProduct;
-  isPreview?: boolean;
   initialVariant?: string;
 }
 

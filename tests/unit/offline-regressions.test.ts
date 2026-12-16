@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { errorMessage } from "../../lib/errors.ts";
-import { adaptPreviewToShopifyProduct } from "../../lib/shopify/preview-adapter.ts";
 import { notifyStorageChanged, readStoredValue, serverStoredValue, subscribeStoredValues } from "../../lib/browser-storage.ts";
 
 test("error handling accepts Error and API objects without trusting arbitrary thrown values", () => {
@@ -10,17 +9,6 @@ test("error handling accepts Error and API objects without trusting arbitrary th
   for (const value of [null, undefined, "text", {message:42}, {message:""}]) {
     assert.equal(errorMessage(value, "fallback"), "fallback");
   }
-});
-
-test("preview normalizes malformed fields and preserves valid option images", () => {
-  const p = adaptPreviewToShopifyProduct({ title_en: 7, material: {}, photos: [null, 3, "https://example.invalid/a.jpg"],
-    options: [{ name: "Finish", variants: [null, {name:"Blue", photo:"https://example.invalid/blue.jpg"}] }] });
-  assert.equal(p.title, "Korean Product Preview");
-  assert.equal(p.images.edges.length, 1);
-  assert.equal(p.variants.edges[0].node.title, "Blue");
-  assert.equal(p.variants.edges[0].node.image?.url, "https://example.invalid/blue.jpg");
-  assert.equal(p.variants.edges[0].node.selectedOptions[0].name, "Finish");
-  assert.equal(adaptPreviewToShopifyProduct(null).priceRange.minVariantPrice.amount, "79.00");
 });
 
 test("storage subscriptions observe same-tab and cross-tab changes without clearing saved cart on hydration", t => {

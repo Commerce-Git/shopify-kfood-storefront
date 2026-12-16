@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import { usePathname } from "next/navigation";
 import { useCart } from "@/app/components/CartProvider";
 import { isStoreLive } from "@/lib/constants";
@@ -134,14 +135,14 @@ export default function CartDrawer() {
 
                   {/* Details */}
                   <div className="flex-1 min-w-0">
-                    <Link
-                      href={`/product/${item.productHandle}`}
+                    <ProductLink
+                      handle={item.productHandle}
                       onClick={() => setIsCartOpen(false)}
                       className="block wrap-anywhere text-xs font-bold leading-snug text-[#18181B] transition-colors hover:text-[#C25E38] sm:truncate"
                       style={{ fontFamily: "var(--font-heading)" }}
                     >
                       {item.title}
-                    </Link>
+                    </ProductLink>
                     <ItemPriceNotice id={item.variantId} />
                     {item.variantTitle && item.variantTitle !== "Default Title" && (
                       <p className="mt-0.5 wrap-anywhere text-[11px] text-[#71717A] sm:truncate">

@@ -12,6 +12,7 @@ test('common product links prefer saved active destinations, then location, then
   assert.equal(resolveCountry(['NL']), 'NL');
   assert.throws(() => resolveCountry([]));
   assert.equal(countryProductPath('SE', 'blue tote'), '/se/product/blue%20tote');
+  assert.equal(countryProductPath('', 'blue tote'), '/product/blue%20tote');
 });
 
 test('catalog product pages use a market and the admin base-price receipt stays uncontextualized', () => {

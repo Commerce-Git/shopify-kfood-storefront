@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import type { ShopifyProduct } from "@/lib/shopify/types";
 import { getProductImage, getProductImageAlt, formatPrice, isProductSoldOut } from "@/lib/shopify/api";
 
@@ -30,9 +30,9 @@ export default function FeaturedProducts({ products }: FeaturedProductsProps) {
           {sortedProducts.map((product) => {
             const isSoldOut = isProductSoldOut(product);
             return (
-              <Link
+              <ProductLink
                 key={product.id}
-                href={`/product/${product.handle}`}
+                handle={product.handle}
                 className="group bg-white/10 backdrop-blur-md rounded-3xl overflow-hidden border border-white/15 hover:border-primary/50 hover:shadow-2xl hover:-translate-y-2 transition-all duration-300 flex flex-col"
               >
                 <div className="relative aspect-square bg-black/20 overflow-hidden">
@@ -63,7 +63,7 @@ export default function FeaturedProducts({ products }: FeaturedProductsProps) {
                     {formatPrice(product.priceRange.minVariantPrice.amount)}
                   </span>
                 </div>
-              </Link>
+              </ProductLink>
             );
           })}
         </div>

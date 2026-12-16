@@ -14,6 +14,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import Header from "./components/Header";
 import { requestMarket } from '@/lib/markets/request';
+import { siteOrigin } from '@/lib/config/site';
 import { MarketProvider } from './components/MarketProvider';
 import Footer from "./components/Footer";
 import CartDrawer from "./components/CartDrawer";
@@ -35,7 +36,7 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://blankseoul.com"),
+  metadataBase: new URL(siteOrigin),
   title: {
     default: "Blank Seoul — Curated in Seoul | Made in Korea 🇰🇷",
     template: "%s | Blank Seoul",

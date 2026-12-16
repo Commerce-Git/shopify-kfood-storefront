@@ -188,6 +188,7 @@
 | 문서 | 역할 |
 | --- | --- |
 | [목표·운영 원칙](PROJECT_DIRECTION.md) | 사용자가 결정한 정책과 R01–R12 요구사항 |
+| [상품 주소와 Shopify 연결](../../../blank-seoul-admin/doc/interface-contract.md#3-상품-주소와-shopify-연결) · [상품 사이트맵](../technical/cache-architecture.md#상품-사이트맵) | 상품 식별, 국가별 공개 주소, 검색용 목록과 캐시 |
 | [분석 계획](PLATFORM_ANALYSIS_PLAN.md) | 분석 범위·절차·판정 기준 |
 | [작가·물류 기본 설계](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md) | 작가/물류/시스템 역할, 정상 흐름, 화면 구성, 후속 예외 설계 |
 | [판매국·K-Packet 배송 검토](../../../blank-seoul-admin/doc/epost/country_shipping_guide.md) | 구매자의 추가 비용·통관 처리 없는 검토 기준, 요금과 향후 국가별 확인 항목. 현재는 기준 수립 단계 |

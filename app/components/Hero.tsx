@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import { ShopifyProduct } from "@/lib/shopify/types";
 import { getProductImage } from "@/lib/shopify/api";
 
@@ -132,7 +133,7 @@ export default function Hero({ products = [] }: HeroProps) {
                 className="flex-none w-[320px] sm:w-[420px] md:w-[480px] lg:w-[520px] group bg-white/10 backdrop-blur-md rounded-3xl p-3 sm:p-4 border border-white/10 shadow-2xl select-none transition-transform duration-500 hover:-translate-y-3 transform-gpu"
                 style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" }}
               >
-                <Link href={`/product/${product.handle}`} className="block select-none" draggable={false}>
+                <ProductLink handle={product.handle} className="block select-none" draggable={false}>
                   {/* Pure Image Artwork Container — 100% Pure Visual, No Text, No Overlays */}
                   <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-black/20 pointer-events-none">
                     <Image
@@ -146,7 +147,7 @@ export default function Hero({ products = [] }: HeroProps) {
                       draggable={false}
                     />
                   </div>
-                </Link>
+                </ProductLink>
               </div>
             ))
           ) : (

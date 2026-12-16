@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from './AuthProvider';
+import { useMarket } from './MarketProvider';
+import { countryProductPath } from '@/lib/markets/selection';
 import { InquiryPhotoPicker, messageBody, type DraftPhoto } from './InquiryPhotoPicker';
 import InquiryThumbnail from './InquiryThumbnail';
 import SupportFaqIntro, { InquiryPrivacyNotice } from './SupportFaqIntro';
@@ -50,6 +52,7 @@ const STORAGE_GUEST_NAME = 'blank_guest_name';
 const STORAGE_GUEST_EMAIL = 'blank_guest_email';
 
 export default function ConciergeChat() {
+  const { country } = useMarket();
   const searchParams = useSearchParams();
   const { user, customer, isLoggedIn } = useAuth();
 
@@ -645,7 +648,7 @@ export default function ConciergeChat() {
   const contextHandle = displayContext?.handle;
   const contextHref = contextHandle?.startsWith('orders/') ? '/order-lookup'
     : contextHandle?.startsWith('artists/') ? `/artists/${encodeURIComponent(contextHandle.slice(8))}`
-    : contextHandle ? `/product/${encodeURIComponent(contextHandle)}`
+    : contextHandle ? countryProductPath(country, contextHandle)
     : displayContext?.artistSlug ? `/artists/${encodeURIComponent(displayContext.artistSlug)}` : null;
   const productHandle = contextHandle && /^[\p{Letter}\p{Number}_-]+$/u.test(contextHandle) ? contextHandle : undefined;
   const newInquiry = !activeToken || composingNew;

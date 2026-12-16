@@ -135,6 +135,20 @@ export async function getAllProducts(count = 20, country?: string): Promise<Shop
   }
 }
 
+/** Only the public channel can resolve an artist's link. Sold-out products remain visible. */
+export async function getPublishedProductHandle(id: string, country: string): Promise<string | null> {
+  const gid = 'gid://shopify/Product/' + id;
+  const { node } = await storefrontFetch<{ node: { id?: string; handle?: string } | null }>(
+    `query GetPublishedProductHandle($id: ID!, $country: CountryCode!) @inContext(country: $country) {
+      node(id: $id) { ... on Product { id handle } }
+    }`,
+    { id: gid, country },
+    { cache: 'no-store', signal: AbortSignal.timeout(5000) },
+  );
+  return node?.id === gid && node.handle && /^[\p{Letter}\p{Number}_-]+$/u.test(node.handle)
+    ? node.handle : null;
+}
+
 /**
  * Fetch a single product by its URL handle (slug).
  * Returns null if not found.

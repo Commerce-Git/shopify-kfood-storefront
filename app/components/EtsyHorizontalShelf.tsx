@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import ProductLink from "@/app/components/ProductLink";
 import WishlistHeartOverlay from "./WishlistHeartOverlay";
 
 export interface EtsyCardItem {
@@ -140,8 +141,8 @@ export default function EtsyHorizontalShelf({
               >
                 {/* Square Image Card with Smooth Rounded Corners & Heart Button */}
                 <div className="relative block aspect-square rounded-2xl overflow-hidden bg-[#F5F0E6] border border-[#E8DFC8] shadow-2xs group-hover:shadow-md transition-all">
-                  <Link
-                    href={`/product/${item.handle}`}
+                  <ProductLink
+                    handle={item.handle}
                     className="relative block w-full h-full"
                     tabIndex={-1}
                     aria-hidden="true"
@@ -154,7 +155,7 @@ export default function EtsyHorizontalShelf({
                       className="object-cover transition-transform duration-500 group-hover:scale-106"
                     />
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/6 transition-colors" />
-                  </Link>
+                  </ProductLink>
 
                   {/* Standard Wishlist Heart Button */}
                   <WishlistHeartOverlay
@@ -170,9 +171,9 @@ export default function EtsyHorizontalShelf({
                       className="text-xs sm:text-sm font-medium text-[#18181B] leading-tight line-clamp-1 group-hover:underline"
                       title={item.title}
                     >
-                      <Link href={`/product/${item.handle}`}>
+                      <ProductLink handle={item.handle}>
                         {item.title}
-                      </Link>
+                      </ProductLink>
                     </h3>
 
                     {/* Pricing (Etsy Format: Green bold USD price + strikethrough original) */}
