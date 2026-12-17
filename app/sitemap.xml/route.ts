@@ -28,7 +28,7 @@ export async function GET(request: Request) {
   }
   try {
     const countries = await activeCountries();
-    if (!countries.length) throw Error('No active markets');
+    if (!countries) throw Error('No active markets');
     if (!searchParams.has('market') && !searchParams.has('part')) {
       const markets = await Promise.all(countries.map(async country => ({ country, count: (await starts(country)).length })));
       return xml(sitemapIndex(siteOrigin, markets));

@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { ShopifyProduct } from '@/lib/shopify/types';
 import { requestMarket } from '@/lib/markets/request';
+import MarketUnavailable from './components/MarketUnavailable';
 import EtsyHorizontalShelf from "./components/EtsyHorizontalShelf";
 import EtsyEditorialSplitBanner from "./components/EtsyEditorialSplitBanner";
 import AtelierSpotlight from "./components/AtelierSpotlight";
@@ -35,7 +36,8 @@ export default async function Home({ searchParams }: HomePageProps) {
   }
 
   // Fetch all live products directly from Shopify Storefront API
-  const { products: liveProducts } = await getProductsPage({ country: (await requestMarket()).country, first: 50 });
+  const market = await requestMarket();
+  const liveProducts = market ? (await getProductsPage({ country: market.country, first: 50 })).products : [];
 
   // Group live products dynamically into SSOT shelves (Auto-Hides 0-product shelves)
   const shelves = groupProductsIntoShelves(liveProducts);
@@ -49,6 +51,7 @@ export default async function Home({ searchParams }: HomePageProps) {
 
       {/* 1. Preview Mode: Opening Soon Manifesto Banner placed at the very top (Hero Hook & Story) */}
       {!isLive && <EtsyEditorialSplitBanner isHero={true} isLive={isLive} />}
+      {!market && <MarketUnavailable />}
 
       {shelves.map((shelf, index) => (
         <div key={shelf.id}>
@@ -68,9 +71,9 @@ export default async function Home({ searchParams }: HomePageProps) {
       {shelves.length === 0 && isLive && <EtsyEditorialSplitBanner isHero={false} isLive={isLive} />}
 
       {/* Partner Studios Showcase */}
-      <Suspense fallback={liveProducts.length ? <div aria-hidden="true" className="h-80 bg-[#F5F0E6]" /> : null}>
+      {market && <Suspense fallback={liveProducts.length ? <div aria-hidden="true" className="h-80 bg-[#F5F0E6]" /> : null}>
         <PartnerStudios products={liveProducts} />
-      </Suspense>
+      </Suspense>}
     </div>
   );
 }

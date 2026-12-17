@@ -1,4 +1,5 @@
 import { requestMarket } from '@/lib/markets/request';
+import MarketUnavailable from '@/app/components/MarketUnavailable';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import ProductCard from '../components/ProductCard';
@@ -14,8 +15,9 @@ export default async function SearchPage({ searchParams }: {
   const after = typeof params.after === 'string' ? params.after.slice(0, 1000) : null;
   let result: Awaited<ReturnType<typeof searchProducts>> | null = null;
   let failed = false;
-  if (query) {
-    try { result = await searchProducts(query, after, (await requestMarket()).country); }
+  const market = await requestMarket();
+  if (query && market) {
+    try { result = await searchProducts(query, after, market.country); }
     catch { failed = true; }
   }
   return <section className="mx-auto w-full max-w-6xl px-4 py-6 pb-28">
@@ -26,7 +28,7 @@ export default async function SearchPage({ searchParams }: {
         placeholder="Product, maker or keyword" className="min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-white px-3 text-base" />
       <button className="min-h-11 rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white">Search</button>
     </form>
-    {failed ? <div role="alert" className="rounded-xl border border-zinc-200 bg-white p-5 text-sm">
+    {!market ? <MarketUnavailable /> : failed ? <div role="alert" className="rounded-xl border border-zinc-200 bg-white p-5 text-sm">
       <p>Search is temporarily unavailable. Please try again.</p>
       <a className="mt-3 inline-flex min-h-11 items-center underline" href={`/search?q=${encodeURIComponent(query)}`}>Retry search</a>
     </div> : !query ? <p className="text-sm text-zinc-600">Enter a product, maker or keyword to search.</p> : <>

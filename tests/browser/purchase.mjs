@@ -6,13 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { checkMarketAvailability } from './market-availability.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'storefront-purchase-'));
+const stateFile = path.join(output, 'scenario');
+const setScenario = value => fs.writeFileSync(stateFile, value);
+setScenario('market-error');
+// Start with a cold country list on every run. Only the offline test server uses this cache.
+fs.rmSync(path.join(root, '.next-offline/dev/cache/fetch-cache'), { recursive: true, force: true });
 const log = fs.openSync(path.join(output, 'server.log'), 'w');
 // All upstream reads/writes are mocked; never inherit real credentials for this test server.
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', ...(process.env.PURCHASE_TEST_WEBPACK === '1' ? ['--webpack'] : []), '-p', '3021'], {
   cwd: root, stdio: ['ignore', log, log], env: { ...process.env,
-    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live',
+    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live', PURCHASE_TEST_STATE: stateFile,
     NEXT_PUBLIC_SITE_URL: 'http://localhost:3021',
     NEXT_PUBLIC_SUPABASE_URL: 'https://zijvqethklunvydtqmak.supabase.co',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-anon-key', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
@@ -72,7 +78,8 @@ async function routeFixture(route) {
 
  if(url.endsWith('/api/market/cart-prices')) {
    const {country,ids}=route.request().postDataJSON();
-   return route.fulfill({json:{country,prices:ids.map(id=>quoteIssue ? {id,issue:quoteIssue} : {id,amount:priceFor(id)})}});
+   return route.fulfill({json:{country,prices:ids.map(id=>quoteIssue ? {id,issue:quoteIssue} :
+     {id,amount:priceFor(id),maxQuantity:variants.find(v=>v.id===id).quantityAvailable})}});
  }
  if(url.includes('/api/cart-companions'))return route.fulfill({json:{success:true,companions:[],artistsToFollow:[]}});
  if(url.includes('/api/review'))return route.fulfill({json:{reviews:[]}});
@@ -89,6 +96,24 @@ async function check(name,fn){await fn();checks.push(name);console.log('PASS',na
 const cart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('blank-seoul-cart')||'[]'));
 async function goto(path){await page.goto('http://localhost:3021'+path);await page.waitForLoadState('networkidle');}
 try{
+await checkMarketAvailability({ check, browser, variants, output, setScenario, routeFixture, errors, checkoutCount: () => checkoutCalls });
+await check('Bag API requires stock and a confirmed variant price in the selected market', async () => {
+  // APIRequestContext reaches the real Next route without the page's cart-prices mock.
+  const ids = variants.map(v => v.id);
+  for (const country of ['US','DE','NL','SE']) {
+    const response = await context.request.post('http://localhost:3021/api/market/cart-prices', {
+      headers: { cookie: 'bs-market=' + country }, data: { country, ids },
+    });
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['cache-control'], /no-store/);
+    assert.deepEqual(await response.json(), { country, prices: [
+      { id: ids[0], amount: country === 'DE' ? '43' : '33', maxQuantity: 5 },
+      { id: ids[1], issue: 'Price is being confirmed for this destination.' },
+      { id: ids[2], issue: 'Price is being confirmed for this destination.' },
+      { id: ids[3], issue: 'Unavailable for this destination.', maxQuantity: 0 },
+    ] });
+  }
+});
 await check('Artist product links use public catalog handles and distinguish missing products from outages', async () => {
   const base = 'http://localhost:3021/product/by-id/';
   const link = await context.request.get(base + '65', { maxRedirects: 0 });
@@ -454,7 +479,7 @@ await check('An unavailable checkout quote keeps the line and prevents checkout'
  assert.equal((await cart()).length, 1);
  assert.equal(checkoutCalls, calls);
  quoteIssue = null;
- await page.getByRole('button',{name:'Retry prices'}).click();
+ await page.getByRole('button',{name:'Check again'}).click();
 });
 await check('A checkout price change updates the same line and requires another click', async () => {
  priceOverride = '29.00';

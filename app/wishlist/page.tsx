@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useSyncExternalStore, Suspense } from "react";
+import { useMarket } from "@/app/components/MarketProvider";
+import MarketUnavailable from "@/app/components/MarketUnavailable";
 import Image from "next/image";
 import Link from "next/link";
 import ProductLink from "@/app/components/ProductLink";
@@ -82,6 +84,7 @@ function WishlistContent() {
   );
 
   const [products, setProducts] = useState<WishlistProductItem[]>([]);
+  const [marketFailed, setMarketFailed] = useState(false);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [addedItemIds, setAddedItemIds] = useState<Record<string, boolean>>({});
 
@@ -98,6 +101,7 @@ function WishlistContent() {
       try {
         const queryItems = wishlistHandles.join(",");
         const res = await fetch(`/api/wishlist-products?items=${encodeURIComponent(queryItems)}`);
+        if (res.status === 503 && !isCancelled) return setMarketFailed(true);
         if (!res.ok) throw new Error("Failed to load products");
         const data = await res.json();
         if (data.success && !isCancelled) {
@@ -136,6 +140,7 @@ function WishlistContent() {
         const res = await fetch(
           `/api/wishlist-products?artistSlugs=${encodeURIComponent(querySlugs)}`
         );
+        if (res.status === 503 && !isCancelled) return setMarketFailed(true);
         if (!res.ok) throw new Error("Failed to load studio works");
         const data = await res.json();
         if (data.success && !isCancelled) {
@@ -155,6 +160,8 @@ function WishlistContent() {
       isCancelled = true;
     };
   }, [followedSlugs]);
+
+  if (marketFailed) return <MarketUnavailable />;
 
   const handleTabChange = (tab: "saved" | "studios") => {
     router.replace(`/wishlist?tab=${tab}`, { scroll: false });
@@ -648,6 +655,8 @@ function WishlistContent() {
 }
 
 export default function WishlistPage() {
+  const { country } = useMarket();
+  if (!country) return <MarketUnavailable />;
   return (
     <Suspense
       fallback={

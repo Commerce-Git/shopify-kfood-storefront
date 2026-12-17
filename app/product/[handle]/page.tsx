@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requestMarket } from '@/lib/markets/request';
+import MarketUnavailable from '@/app/components/MarketUnavailable';
 import { countryProductPath } from '@/lib/markets/selection';
 import { siteOrigin } from '@/lib/config/site';
 import { cache, Suspense } from "react";
@@ -15,7 +16,7 @@ import { productSchema } from "@/lib/shopify/productSchema";
 // Purchase prices must not be served from an older ISR page or Shopify Data Cache.
 export const revalidate = 0;
 // Share the fresh product between metadata and the page within this render only.
-const getRequestProduct = cache(async (handle: string) => getProductByHandle(handle, { country: (await requestMarket()).country }));
+const getRequestProduct = cache((handle: string, country: string) => getProductByHandle(handle, { country }));
 
 interface PageProps {
   params: Promise<{ handle: string }>;
@@ -62,13 +63,15 @@ async function StoreReviews() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { handle } = await params;
   const decodedHandle = decodeURIComponent(handle);
-  const product = await getRequestProduct(decodedHandle);
+  const market = await requestMarket();
+  if (!market) return { title: 'Product — Blank Seoul' };
+  const { country, countries } = market;
+  const product = await getRequestProduct(decodedHandle, country);
 
   if (!product) {
     return { title: "Product Not Found", robots: { index: false } };
   }
 
-  const { country, countries } = await requestMarket();
   const canonical = countryProductPath(country, product.handle);
   const description = product.description.trim().slice(0, 160) || product.title;
   const image = product.images.edges[0]?.node;
@@ -91,13 +94,15 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function ProductPage({ params, searchParams }: PageProps) {
   const { handle } = await params;
   const decodedHandle = decodeURIComponent(handle);
-  const product = await getRequestProduct(decodedHandle);
+  const market = await requestMarket();
+  if (!market) return <MarketUnavailable />;
+  const { country } = market;
+  const product = await getRequestProduct(decodedHandle, country);
 
   if (!product) {
     notFound();
   }
 
-  const { country } = await requestMarket();
   const { jsonLd, firstVariant } = productSchema(product, country, siteOrigin, (await searchParams)?.variant);
 
   return (

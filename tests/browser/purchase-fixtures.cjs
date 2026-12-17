@@ -4,6 +4,17 @@ const variants = [variant(101, 'Blue', 'S', 5, 33), variant(102, 'Blue', 'M', 2,
 const products = Array.from({length: 65}, (_,i) => ({ id: `gid://shopify/Product/${i+1}`, handle: `qa-pouch-${i+1}`, title: `Review Pouch ${i+1}`, description: 'Korean cotton pouch for local testing.', descriptionHtml: '<p>Korean cotton pouch for local testing.</p>', tags: ['material:Cotton'], vendor: 'QA Studio', productType: 'Bags & Pouches', availableForSale: true, images: {edges:[{node:image}]}, priceRange: {minVariantPrice:{amount:'33.00',currencyCode:'USD'},maxVariantPrice:{amount:'44.00',currencyCode:'USD'}}, variants:{pageInfo:{hasNextPage:false,endCursor:null},edges:variants.map(node=>({node}))} }));
 function page(first=48, after, source=products) { const start=Number(after||0);const data=source.slice(start,start+first);return {pageInfo:{hasNextPage:start+first<source.length,endCursor:String(start+data.length)},edges:data.map((node,i)=>({cursor:String(start+i+1),node}))}; }
 function graphql(query, variables={}) {
+ if (query.includes('BagPrices')) {
+   const nodes = variables.ids.map(id => {
+     const variant = variants.find(v => v.id === id);
+     if (!variant) return null;
+     const amount = String(Number(variant.price.amount) + (variables.country === 'DE' ? 10 : 0));
+     return { id, sku:'QA-'+id.split('/').pop(), availableForSale:variant.availableForSale,
+       quantityAvailable:variant.quantityAvailable, currentlyNotInStock:variant.currentlyNotInStock,
+       product:{id:products[0].id}, price:{amount,currencyCode:'USD'} };
+   });
+   return {data:{nodes}};
+ }
  if (query.includes('SitemapProducts')) {
    const nodes=products.slice(0,variables.country==='DE'?64:65).map(p=>({
      handle:p.handle, createdAt:'2026-01-01T00:00:00Z', updatedAt:'2026-02-10T00:00:00Z', featuredImage:image,

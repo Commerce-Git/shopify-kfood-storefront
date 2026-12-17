@@ -94,11 +94,12 @@ export default function CartPage() {
 
   // Fetch product variants for multi-variant items in cart
   useEffect(() => {
+    if (!country) return;
     const controller = new AbortController();
     const handles: string[] = JSON.parse(productHandlesKey);
     void Promise.all(handles.map(async handle => {
       try {
-        const product = await getProductByHandle(handle, { country });
+        const product = await getProductByHandle(handle, { country, signal: controller.signal });
         if (controller.signal.aborted || !product) return;
         const variants = product.variants.edges.map(({ node }) => ({
           id: node.id, title: node.title, price: Number(node.price.amount).toFixed(2),

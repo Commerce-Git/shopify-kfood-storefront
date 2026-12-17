@@ -4,11 +4,12 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { countryProductPath } from '@/lib/markets/selection';
 import Modal from './Modal';
 
-const MarketContext = createContext({ country: '', countries: [] as string[] });
+const unavailable = { country: '', countries: [] as string[] };
+const MarketContext = createContext(unavailable);
 export const useMarket = () => useContext(MarketContext);
 
 export function MarketProvider({ market, children }: {
-  market: { country: string; countries: string[] }; children: ReactNode;
+  market: { country: string; countries: string[] } | null; children: ReactNode;
 }) {
   useEffect(() => {
     try {
@@ -20,7 +21,7 @@ export function MarketProvider({ market, children }: {
       }
     } catch { /* Storage may be unavailable in private browsing. */ }
   }, []);
-  return <MarketContext.Provider value={market}>{children}</MarketContext.Provider>;
+  return <MarketContext.Provider value={market ?? unavailable}>{children}</MarketContext.Provider>;
 }
 
 const names = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -88,6 +89,8 @@ export function MarketSelector({ ready }: { ready: boolean }) {
       setPending(false);
     }
   }
+  if (!country) return <button type="button" disabled aria-label="Shipping destinations unavailable"
+    className="min-h-11 min-w-11 text-sm text-stone-500">—</button>;
   const choices = (
     <>
       <div className="flex items-center justify-between px-3">

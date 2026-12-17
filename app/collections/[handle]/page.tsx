@@ -1,4 +1,5 @@
 import { requestMarket } from '@/lib/markets/request';
+import MarketUnavailable from '@/app/components/MarketUnavailable';
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -29,7 +30,9 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { handle } = await params;
   const decodedHandle = decodeURIComponent(handle);
-  const { country } = await requestMarket();
+  const market = await requestMarket();
+  if (!market) return { title: 'Collection — Blank Seoul' };
+  const { country } = market;
   const targetHandle = resolveCollectionHandle(decodedHandle);
 
   // 1. Super-Category Hub Check
@@ -62,7 +65,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function CollectionPage({ params, searchParams }: PageProps) {
   const { handle } = await params;
   const decodedHandle = decodeURIComponent(handle);
-  const { country } = await requestMarket();
+  const market = await requestMarket();
+  if (!market) return <MarketUnavailable />;
+  const { country } = market;
   const targetHandle = resolveCollectionHandle(decodedHandle);
 
   // =========================================================================

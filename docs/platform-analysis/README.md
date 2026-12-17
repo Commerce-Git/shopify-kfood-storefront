@@ -188,6 +188,7 @@
 | 문서 | 역할 |
 | --- | --- |
 | [목표·운영 원칙](PROJECT_DIRECTION.md) | 사용자가 결정한 정책과 R01–R12 요구사항 |
+| [개발·운영 환경과 배포](../environment-isolation.md) | 어드민·홈페이지·Supabase·Shopify 연결과 코드 외에 별도 반영할 변경 사항 |
 | [상품 주소와 Shopify 연결](../../../blank-seoul-admin/doc/interface-contract.md#3-상품-주소와-shopify-연결) · [상품 사이트맵](../technical/cache-architecture.md#상품-사이트맵) | 상품 식별, 국가별 공개 주소, 검색용 목록과 캐시 |
 | [분석 계획](PLATFORM_ANALYSIS_PLAN.md) | 분석 범위·절차·판정 기준 |
 | [작가·물류 기본 설계](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md) | 작가/물류/시스템 역할, 정상 흐름, 화면 구성, 후속 예외 설계 |

@@ -1,4 +1,5 @@
 import { requestMarket } from '@/lib/markets/request';
+import MarketUnavailable from '@/app/components/MarketUnavailable';
 import Image from "next/image";
 import Link from "next/link";
 import ProductLink from "@/app/components/ProductLink";
@@ -35,7 +36,9 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
   const normalizedSlug = slug.toLowerCase();
 
   // Fetch all live products from Shopify
-  const allProducts = await getAllProducts(100, (await requestMarket()).country);
+  const market = await requestMarket();
+  if (!market) return <MarketUnavailable />;
+  const allProducts = await getAllProducts(100, market.country);
   const allArtists = await getEnrichedArtistsWithProducts(allProducts);
 
   // Find exact vendor name from live Shopify products or ateliers list

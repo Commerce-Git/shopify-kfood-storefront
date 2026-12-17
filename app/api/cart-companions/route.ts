@@ -1,4 +1,5 @@
 import { requestMarket } from '@/lib/markets/request';
+import { marketUnavailable } from '@/lib/markets/registry';
 import { NextResponse } from "next/server";
 import { getAllProducts } from "@/lib/shopify/api";
 import { extractArtistFromProduct } from "@/lib/artists";
@@ -50,7 +51,9 @@ export async function GET(request: Request) {
     }
 
     // 1. Fetch live products from Shopify
-    const allProducts = await getAllProducts(50, (await requestMarket()).country);
+    const market = await requestMarket();
+    if (!market) return marketUnavailable();
+    const allProducts = await getAllProducts(50, market.country);
 
     // 2. Identify artists in current cart
     const cartArtistSlugs = new Set<string>();

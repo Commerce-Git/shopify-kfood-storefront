@@ -109,8 +109,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) =>
       prev.map((item) => {
         if (item.variantId === variantId) {
-          const newQty = boundedQuantity(quantity, item.stockLimit);
-          if (!newQty) return item;
+          // A new lower limit must not silently remove units when the buyer clicks minus.
+          const newQty = quantity < item.quantity ? quantity : boundedQuantity(quantity, item.stockLimit);
+          if (!newQty || (quantity >= item.quantity && newQty < item.quantity)) return item;
           return { ...item, quantity: newQty };
         }
         return item;

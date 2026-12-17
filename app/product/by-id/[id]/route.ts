@@ -25,11 +25,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   if (!/^[1-9]\d{0,19}$/.test(id)) return unavailable(404);
   try {
-    const { country } = await requestMarket();
-    const handle = await getPublishedProductHandle(id, country);
+    const market = await requestMarket();
+    if (!market) return unavailable(503);
+    const handle = await getPublishedProductHandle(id, market.country);
     if (!handle) return unavailable(404);
     return new Response(null, {
-      status: 307, headers: { ...headers, Location: countryProductPath(country, handle) },
+      status: 307, headers: { ...headers, Location: countryProductPath(market.country, handle) },
     });
   } catch {
     return unavailable(503);

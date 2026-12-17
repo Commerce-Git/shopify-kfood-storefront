@@ -1,6 +1,56 @@
-# Storefront 운영·개발 연결과 검증
+# 마켓토리 개발·운영 환경과 배포
 
-공통 기준: [플랫폼 목차](platform-analysis/README.md), [운영 확인 항목](platform-analysis/OPERATIONS.md). Admin 구현은 [Shopify 연동 가이드](../../blank-seoul-admin/doc/Shopify_API_2026_Guide.md)를 참조한다.
+**어드민과 헤드리스 홈페이지 모두 `dev`에서 검증한 코드를 `main`에 반영한다.**
+상품 등록·승인, 국가별 가격 계산, 주문 처리, 물류 검수에 쓰는 화면·업무 규칙·DB 구조를 두 환경에서 같게 유지한다.
+상품·고객·주문 데이터는 환경별로 분리한다. 각 환경에서 [상품 정보와 판매 수량](../../blank-seoul-admin/doc/inventory_operation_policy.md)은 Supabase를 기준으로 관리하고 주문·결제 원본은 Shopify에 보존한다.
+
+## 환경별 연결
+
+| 구분 | 개발 | 운영 |
+| --- | --- | --- |
+| Git 브랜치와 Vercel 배포 | `dev` → Preview | `main` → Production |
+| 자체 어드민(본사·작가·물류) | [개발 어드민][admin-preview] | [운영 어드민][admin-live] |
+| Supabase 프로젝트 | 테스트 DB `zijvqethklunvydtqmak` | 운영 DB `feezosccyvecmrhqrkgl` |
+| Shopify 관리자 | `blank-seoul-dev.myshopify.com` | `tv7r0x-zn.myshopify.com` |
+| 구매자용 헤드리스 홈페이지 | [개발 홈페이지][front-preview] | [blankseoul.com](https://blankseoul.com) |
+
+[admin-preview]: https://blank-seoul-admin-git-dev-thec9rqwer-4072s-projects.vercel.app
+[admin-live]: https://blank-seoul-admin.vercel.app
+[front-preview]: https://blank-seoul-storefront-git-dev-thec9rqwer-4072s-projects.vercel.app
+
+작가가 개발 어드민에 등록한 상품은 테스트 DB에 저장된다. 검토와 승인을 거쳐 개발 Shopify에 공개하면 개발 홈페이지에서 확인할 수 있다.
+**코드를 배포해도 이 상품과 승인 기록은 운영으로 옮겨지지 않는다.**
+
+### 개발할 때 주의할 점
+
+- Preview도 운영용으로 빌드한다. `NODE_ENV`나 특정 DB 주소로 업무 기능을 켜고 끄지 않는다.
+  환경에 따라 연결 대상·인증 정보·웹훅 수신 주소와 테스트 도구를 구분한다.
+- 로컬 개발은 `npm run dev`를 사용한다(어드민 3003, 홈페이지 3001).
+  **`npm run dev:prod`는 로컬에서도 운영 설정을 읽는다**(어드민 3002, 홈페이지 3000). 변경 전 실제 DB와 스토어를 확인한다.
+- [HS 원문 분석](../../blank-seoul-admin/doc/hscode/HS_CLASSIFICATION_DESIGN.md)은 로컬에서 실행한다. 결과는 해당 환경의 어드민에서 검토하고 승인한다.
+- 개발 환경에서도 [카카오 알림톡](../../blank-seoul-admin/doc/notifications/KAKAO_POPBILL_SETUP_AND_OPERATIONS_GUIDE.md)과 이메일이 실제로 발송될 수 있다.
+  기능 검증에는 모의 발송을 사용하고 실제 작가·고객에게 알림을 보내지 않는다.
+
+## 언제 merge와 push만으로 충분한가
+
+**코드만 바뀌었다면** 변경한 저장소의 `dev`에서 검증한 뒤 사용자가 `main`에 merge하고 push한다.
+배포가 끝나면 운영에서 변경한 화면과 연결 대상을 확인한다.
+
+| 함께 바뀐 항목 | Git과 별도로 할 일 |
+| --- | --- |
+| DB 테이블·열·함수·권한 | 테스트 DB에서 검증하고 [두 DB의 실제 차이](../../blank-seoul-admin/doc/architecture/PRODUCTION_DATABASE_REVIEW.md#재검사)를 확인한다. 운영 DB 변경은 별도 승인을 받는다. |
+| Shopify 판매·배송 조건 | 운영 스토어에도 같은 판매 정책을 적용한다. 마켓·가격표·판매 채널은 각 스토어의 ID로 연결한다. |
+| Vercel 환경변수·외부 연동 | [연결값](#연결값)을 환경별로 설정한다. 빌드에 포함되는 값이 바뀌면 해당 앱을 다시 빌드한다. |
+
+새 코드가 DB 열이나 함수에 의존하면 **기존 코드와 호환되는 DB 변경 → 코드 배포 → 동작 확인** 순서로 진행한다.
+기존 구조는 이전 코드가 더 이상 사용하지 않을 때 제거한다. 두 앱을 함께 변경하면 배포 시차에도 기존 화면과 API가 동작하도록 한다.
+
+같은 코드인데 결과가 다르면 실제 배포된 커밋, 연결 대상, DB 구조, Shopify 설정, 해당 상품의 승인·재고 상태를 순서대로 대조한다.
+
+상세 기준은 [플랫폼 목차](platform-analysis/README.md), [운영 확인 항목](platform-analysis/OPERATIONS.md), [Shopify 연동 가이드](../../blank-seoul-admin/doc/Shopify_API_2026_Guide.md)에서 확인한다.
+아래 날짜가 있는 점검 기록은 당시 상태를 설명한다.
+
+## 인증과 Shopify 연결 점검 기록
 
 <a id="email-confirmation-audit-2026-11-05"></a>
 ### 이메일 확인 설정과 주문 소유권 — 2026-11-05 읽기 전용 점검

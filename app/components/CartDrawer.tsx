@@ -114,7 +114,7 @@ export default function CartDrawer() {
               const lineTotal = (parseFloat(item.price) * item.quantity).toFixed(2);
 
               return (
-                <div key={item.variantId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 py-4 sm:flex">
+                <div key={item.variantId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                   {/* Thumbnail */}
                   <div className="w-18 h-18 rounded-xl bg-[#FAF9F6] border border-[#E8DFC8]/60 overflow-hidden shrink-0 relative">
                     {item.image?.url && item.image.url.trim() !== "" ? (
@@ -143,7 +143,6 @@ export default function CartDrawer() {
                     >
                       {item.title}
                     </ProductLink>
-                    <ItemPriceNotice id={item.variantId} />
                     {item.variantTitle && item.variantTitle !== "Default Title" && (
                       <p className="mt-0.5 wrap-anywhere text-[11px] text-[#71717A] sm:truncate">
                         {item.variantTitle}
@@ -160,7 +159,7 @@ export default function CartDrawer() {
                   </div>
 
                   {/* Quantity and Delete Controls */}
-                  <div className="col-start-2 flex shrink-0 items-center gap-1.5">
+                  <div className="col-start-2 flex shrink-0 items-center gap-1.5 sm:col-start-3">
                     <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FAF9F6] border border-[#E8DFC8]">
                       <button
                         type="button"
@@ -196,6 +195,7 @@ export default function CartDrawer() {
                       </svg>
                     </button>
                   </div>
+                  <ItemPriceNotice id={item.variantId} />
                 </div>
               );
             })

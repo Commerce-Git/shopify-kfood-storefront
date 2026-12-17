@@ -92,7 +92,6 @@ export default function CartItemList({
                     >
                       {item.title}
                     </ProductLink>
-                    <ItemPriceNotice id={item.variantId} />
                   </div>
 
                   {/* Top-Right Remove Button */}
@@ -146,6 +145,8 @@ export default function CartItemList({
                   </div>
                 )}
 
+                <ItemPriceNotice id={item.variantId} />
+
                 {/* Lower Tier: Price & Quantity Controls */}
                 <div className="flex flex-wrap items-end justify-between gap-3 mt-3 pt-1">
                   {/* Price Breakdown */}
@@ -192,13 +193,11 @@ export default function CartItemList({
                         +
                       </button>
                     </div>
-                    {item.stockLimit !== undefined &&
-                      item.stockLimit !== null &&
-                      item.quantity >= item.stockLimit && (
-                        <span className="text-[9px] text-amber-600 font-semibold mt-1 select-none whitespace-nowrap text-right">
-                          Max available ({item.stockLimit})
-                        </span>
-                      )}
+                    {item.quantity === item.stockLimit && (
+                      <span className="text-[9px] text-amber-600 font-semibold mt-1 select-none whitespace-nowrap text-right">
+                        Max available ({item.stockLimit})
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

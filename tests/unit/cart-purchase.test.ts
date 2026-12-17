@@ -22,6 +22,8 @@ test('first add, repeated add and bundle/backup merge respect latest limits and 
   assert.equal(result[0].stockLimit, 3);
   assert.equal(mergeCartItems([item], [{ ...item, stockLimit: null, quantity: 8 }])[0].quantity, 10);
   assert.deepEqual(mergeCartItems([], [{ ...item, stockLimit: 0 }]), []);
+  assert.equal(mergeCartItems([item], [{ ...item, stockLimit: 1 }])[0].quantity, 2);
+  assert.equal(mergeCartItems([item], [{ ...item, stockLimit: 0 }])[0].quantity, 2);
 });
 
 test('switching to a lower-stock option clamps quantity and merging updates target metadata', () => {

@@ -35,7 +35,7 @@ export function mergeCartItems(current: CartItem[], incoming: CartItem[]): CartI
     const index = result.findIndex(existing => existing.variantId === item.variantId);
     const existing = result[index];
     const stockLimit = item.stockLimit === undefined ? existing?.stockLimit : item.stockLimit;
-    const quantity = boundedQuantity((existing?.quantity ?? 0) + item.quantity, stockLimit);
+    const quantity = Math.max(existing?.quantity ?? 0, boundedQuantity((existing?.quantity ?? 0) + item.quantity, stockLimit));
     if (!quantity) continue;
     const merged = { ...existing, ...item, stockLimit, quantity };
     if (index < 0) result.push(merged);

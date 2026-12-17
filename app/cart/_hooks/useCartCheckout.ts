@@ -7,7 +7,7 @@ import { CREATE_CART } from "@/lib/shopify/queries";
 import type { CartItem } from "@/lib/shopify/types";
 import { isStoreLive } from "@/lib/constants";
 
-import { checkoutDestination, checkoutErrorMessage, CartChangedError, CheckoutError, type CheckoutResponse } from "@/lib/cart/checkout";
+import { checkoutDestination, checkoutErrorMessage, CartChangedError, type CheckoutResponse } from "@/lib/cart/checkout";
 
 interface UseCartCheckoutProps {
   items: CartItem[];
@@ -35,7 +35,7 @@ export function useCartCheckout({
   }, []);
 
   const handleCheckout = async () => {
-    if (!isStoreLive() || items.length === 0 || inFlight.current) return;
+    if (!country || !isStoreLive() || items.length === 0 || inFlight.current) return;
     inFlight.current = true;
     let redirected = false;
 
@@ -43,9 +43,8 @@ export function useCartCheckout({
     setError(null);
 
     try {
-      if (!await confirmPrices(AbortSignal.timeout(15000), items)) {
-        throw new CheckoutError('Review your bag before continuing to checkout.');
-      }
+      // The bag shows the specific price, quantity or availability notice and how to recover.
+      if (!await confirmPrices(AbortSignal.timeout(15000), items)) return;
       const lines = items.map((item) => ({
         merchandiseId: item.variantId,
         quantity: item.quantity,

@@ -22,7 +22,7 @@ export function useCartUpsells({ items, addToCart }: UseCartUpsellsProps) {
   const [addedUpsellId, setAddedUpsellId] = useState<string | null>(null);
 
   // Derive unique sorted handles key so quantity updates (1 -> 2) don't trigger refetch
-  const handlesKey = Array.from(new Set(items.map((i) => i.productHandle.toLowerCase())))
+  const handlesKey = country && Array.from(new Set(items.map((i) => i.productHandle.toLowerCase())))
     .sort()
     .join(",");
 
