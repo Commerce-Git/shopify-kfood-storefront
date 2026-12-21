@@ -20,7 +20,7 @@ export function BagPriceStatus() {
 
 export function ItemPriceNotice({ id }: { id: string }) {
   const { pricing, updateQuantity } = useCart();
-  const message = pricing.issues[id] || pricing.changes[id];
+  const message = pricing.issues[id] || (pricing.priced.has(id) && pricing.changes[id]);
   const target = pricing.corrections[id];
   if (!message) return null;
   return <div className="col-span-full mt-1 flex flex-wrap items-center gap-x-3 text-sm text-amber-900">

@@ -2,8 +2,8 @@ import { requestMarket } from '@/lib/markets/request';
 import MarketUnavailable from '@/app/components/MarketUnavailable';
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getAllProducts } from "@/lib/shopify/api";
-import { getEnrichedArtistsWithProducts } from "@/lib/artists";
+import { artistDirectory } from "@/lib/artist-directory";
+import ArtistUnavailable from "./ArtistUnavailable";
 import ArtistsDirectoryInteractive from "./ArtistsDirectoryInteractive";
 
 export const metadata: Metadata = {
@@ -15,8 +15,9 @@ export const metadata: Metadata = {
 export default async function ArtistsDirectoryPage() {
   const market = await requestMarket();
   if (!market) return <MarketUnavailable />;
-  const products = await getAllProducts(100, market.country);
-  const artists = await getEnrichedArtistsWithProducts(products);
+  const directory = await artistDirectory();
+  if (!directory) return <ArtistUnavailable />;
+  const artists = directory.studios.map(({ profile }) => profile);
 
   return (
     <div className="flex-1 bg-[#FBF9F5]">

@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify/version.ts';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import crypto from 'node:crypto';import ts from 'typescript';
 import { prepareAccountStorage } from '../../lib/security/account-storage.ts';
 import { aggregateArtistStatus, aggregateWmsStatus } from '../../lib/orders/status.ts';
@@ -5,6 +6,7 @@ import { aggregateArtistStatus, aggregateWmsStatus } from '../../lib/orders/stat
 function load(file: string, stubs: Record<string, unknown> = {}, extras: Record<string, unknown> = {}): any {
   const mod = { exports: {} };const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   vm.runInNewContext(code,{module:mod,exports:mod.exports,URL,URLSearchParams,AbortSignal,setTimeout,process:{env:{NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN:'test.myshopify.com',SHOPIFY_CLIENT_ID:'test',SHOPIFY_CLIENT_SECRET:'test'}},console:{warn(){},error(){},log(){}},...extras,require:(name:string)=>{
+      if (name === './version.ts' || name === '@/lib/shopify/version') return { SHOPIFY_API_VERSION };
     if(name in stubs)return stubs[name];if(name==='next/server')return {NextResponse:Response};if(name==='node:crypto')return crypto;
     if(name==='@/lib/errors')return {errorMessage:()=>''};
     if(name.startsWith('@/'))return load(name.slice(2)+'.ts',stubs,extras);
@@ -20,6 +22,22 @@ test('artist warehouse shipment is packaging, and least advanced row wins indepe
   assert.equal(aggregateArtistStatus(['received','pending']),'pending');assert.equal(aggregateArtistStatus(['pending','received']),'pending');
   assert.equal(aggregateWmsStatus('FULFILLED',['pending']),'shipped');
 });
+test('only order sellers with a matched profile get a link and the historical package key stays stable', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const profile = { slug: 'registered', avatar: '/registered.png' };
+  const directory = { byVendor: new Map([['One', { profile }], ['Blank Seoul', { profile }]]) };
+  const order = { orderId: '1', lineItems: [item(1, 'One'), item(2, 'One Dev'), item(3, '')] };
+  const [registered, other, unnamed] = split({ ...order, directory });
+  assert.equal(registered.profileSlug, profile.slug);
+  assert.equal(registered.artistAvatar, profile.avatar);
+  assert.equal(registered.vendorSlug, 'one');
+  assert.equal(registered.packageId, '1-one');
+  assert.equal(other.profileSlug, undefined);
+  assert.equal(unnamed.vendor, 'Blank Seoul');
+  assert.equal(unnamed.profileSlug, undefined);
+  assert.equal(split({ ...order, directory: null })[0].profileSlug, undefined);
+});
+
 test('maker groups require actual full shipment and never borrow another maker tracking',()=>{
   const {splitOrderIntoVendorPackages:split}=load('lib/shopify/order-utils.ts',artists);
   const base={orderId:'1',lineItems:[item(1,'one'),item(2,'two')],artistStatusMap:{one:'shipped',two:'pending'},orderFulfillmentStatus:'PARTIALLY_FULFILLED',fulfillments:[shipment(1)],orderTracking:{number:'T1'}};
@@ -74,6 +92,37 @@ test('incomplete quantities, cancelled shipments and unassigned order tracking d
   assert.equal(legacy.wmsStatus, 'delivered');
   assert.equal(legacy.tracking.number, 'legacy');
 });
+test('login only syncs locally followed studios confirmed by the DB, preserving unavailable entries', async () => {
+  const key = 'blank_seoul_followed_artists';
+  const storage = new Map([[key, JSON.stringify(['maker', 'former'])]]);
+  const writes: { artist_slug: string; artist_name: string }[] = [];
+  const supabase = { from: () => ({
+    select: () => ({ eq: async () => ({ data: [{ artist_slug: 'remote', status: 'active' }] }) }),
+    upsert: async (rows: typeof writes) => writes.push(...rows),
+  }) };
+  let unavailable = true;
+  const sync = load('lib/followed-artists.ts', { '@/lib/supabase/client': { createClient: () => supabase } }, {
+    window: { dispatchEvent() {} }, Event,
+    localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
+    fetch: async (url: string) => {
+      const params = new URL(url, 'https://front.invalid').searchParams;
+      assert.equal(params.get('profilesOnly'), '1');
+      assert.equal(params.get('artistSlugs'), 'maker,former');
+      if (unavailable) return Response.json({}, { status: 500 });
+      return Response.json({ studioProfiles: { maker: { name: 'Maker Studio' } } });
+    },
+  }).syncFollowedArtistsWithSupabase;
+  await sync('user');
+  assert.equal(writes.length, 0);
+  assert.deepEqual(JSON.parse(storage.get(key)!), ['maker', 'former', 'remote']);
+  unavailable = false;
+  await sync('user');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].artist_slug, 'maker');
+  assert.equal(writes[0].artist_name, 'Maker Studio');
+  assert.deepEqual(JSON.parse(storage.get(key)!), ['maker', 'former', 'remote']);
+});
+
 test('account switch removes private legacy orders and previous saved preferences without deleting cart',()=>{
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Minimal in-memory Storage implementation.
   const storage:any={orders_old:'private',blank_seoul_storage_owner:'A',blank_seoul_wishlist:'["A"]',blank_seoul_followed_artists:'["maker"]','blank-seoul-cart':'keep'};
@@ -89,7 +138,7 @@ test('order history follows pages, verifies each email, and deduplicates returne
   const calls:string[]=[];const api=adminClient(async(url,init)=>{calls.push(url);assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error');assert.ok(init.signal);
     if(url.includes('oauth'))return Response.json({access_token:'fake',expires_in:86400});
     if(url.includes('page_info='))return Response.json({orders:[rawOrder(1),rawOrder(21)]});
-    return Response.json({orders:[rawOrder(1),rawOrder(2,'someone-else@example.com')]},{headers:{link:'<https://test.myshopify.com/admin/api/2025-10/orders.json?page_info=next>; rel="next"'}});
+    return Response.json({orders:[rawOrder(1),rawOrder(2,'someone-else@example.com')]},{headers:{link:'<https://test.myshopify.com/admin/api/2026-10/orders.json?page_info=next>; rel="next"'}});
   });const orders=await api.getOrdersByEmail('Buyer@example.com');assert.equal(orders.length,2);assert.equal(orders[1].name,'#21');assert.equal(calls.length,3);
 });
 test('pagination cannot forward admin credentials to another host and query errors do not become empty results',async()=>{
@@ -146,7 +195,7 @@ test('subscription forms verify identity and actual consent/tag writes before re
             if (mode === 'lookup-error') throw new Error('Lookup failed');
             if (mode === 'missing-edges') return { data: { customers: {} } };
             if (mode === 'missing-node') return { data: { customers: { edges: [{ node: null }] } } };
-            return { data: { customers: { edges: ['missing-create', 'create-conflict', 'new-customer'].includes(mode) ? [] : [{ node: { id: 'customer', email: mode === 'wrong-email' ? 'other@example.com' : 'buyer@example.com', tags: [name] } }] } } };
+            return { data: { customers: { edges: ['missing-create', 'create-conflict', 'new-customer'].includes(mode) ? [] : [{ node: { id: 'customer', defaultEmailAddress: { emailAddress: mode === 'wrong-email' ? 'other@example.com' : 'buyer@example.com' }, tags: [name] } }] } } };
           }
           mutations++;
           if (mode === 'new-customer') {
@@ -163,7 +212,7 @@ test('subscription forms verify identity and actual consent/tag writes before re
           assert.equal(input.id, 'customer');
           assert.equal(input.tags, undefined); // tagsAdd preserves concurrently added tags.
           assert.equal((input.emailMarketingConsent as Record<string, unknown>).marketingState, 'SUBSCRIBED');
-          return { data: { customerUpdate: { customer: { id: 'customer', emailMarketingConsent: { marketingState: 'SUBSCRIBED' } }, userErrors: mode === 'mutation-error' ? [{ message: 'failed' }] : [] }, tagsAdd: { node: { id: 'customer' }, userErrors: mode === 'tag-error' ? [{ message: 'failed' }] : [] } } };
+          return { data: { customerUpdate: { customer: { id: 'customer', defaultEmailAddress: { marketingState: 'SUBSCRIBED' } }, userErrors: mode === 'mutation-error' ? [{ message: 'failed' }] : [] }, tagsAdd: { node: { id: 'customer' }, userErrors: mode === 'tag-error' ? [{ message: 'failed' }] : [] } } };
         } },
         '@/lib/supabase/admin': { supabaseAdmin: { from: () => ({ update: () => ({ eq: async () => { syncs++; return { error: null }; } }) }) } },
       });
@@ -191,4 +240,38 @@ test('multiple parcels preserve partial quantities and every tracking number for
   assert.equal(done.remainingQuantity,0);
   assert.equal(done.shipments.length,3);
   assert.equal(done.wmsStatus,'shipped');
+});
+
+test('marketing consent requires a matching default address and a confirmed change on the same customer', async () => {
+  let writes = 0;
+  let address: string | null = null;
+  let confirm = false;
+  const api = adminClient(async (url, init) => {
+    if (url.includes('oauth')) return Response.json({ access_token: 'fake', expires_in: 86400 });
+    assert.ok(url.endsWith('/admin/api/' + SHOPIFY_API_VERSION + '/graphql.json'));
+    const { query, variables } = JSON.parse(String(init.body));
+    assert.match(query, /defaultEmailAddress/);
+    if (query.includes('mutation UpdateMarketingConsent')) {
+      writes++;
+      assert.equal(variables.input.customerId, 'id1');
+      const state = variables.input.emailMarketingConsent.marketingState;
+      return Response.json({ data: { customerEmailMarketingConsentUpdate: {
+        userErrors: [], customer: confirm ? { id: 'id1', defaultEmailAddress: { marketingState: state } } : null,
+      } } });
+    }
+    const node = { id: 'id1', defaultEmailAddress: address && { emailAddress: address, marketingState: 'SUBSCRIBED' } };
+    return Response.json({ data: { customers: { edges: [{ node }] } } });
+  });
+  for (const other of [null, 'other@example.com']) {
+    address = other;
+    assert.equal(await api.isMarketingSubscribed('buyer@example.com'), false);
+    assert.equal((await api.updateMarketingConsent('buyer@example.com', 'UNSUBSCRIBED')).success, false);
+    assert.equal(writes, 0);
+  }
+  address = 'Buyer@example.com';
+  assert.equal(await api.isMarketingSubscribed('buyer@example.com'), true);
+  assert.equal((await api.updateMarketingConsent('buyer@example.com', 'UNSUBSCRIBED')).success, false);
+  confirm = true;
+  assert.equal((await api.updateMarketingConsent('buyer@example.com', 'UNSUBSCRIBED')).success, true);
+  assert.equal(writes, 2);
 });

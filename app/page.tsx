@@ -1,12 +1,11 @@
 import { Suspense } from 'react';
-import type { ShopifyProduct } from '@/lib/shopify/types';
 import { requestMarket } from '@/lib/markets/request';
 import MarketUnavailable from './components/MarketUnavailable';
 import EtsyHorizontalShelf from "./components/EtsyHorizontalShelf";
 import EtsyEditorialSplitBanner from "./components/EtsyEditorialSplitBanner";
 import AtelierSpotlight from "./components/AtelierSpotlight";
 import { getProductsPage } from "@/lib/shopify/api";
-import { getEnrichedArtistsWithProducts } from "@/lib/artists";
+import { artistDirectory } from "@/lib/artist-directory";
 import { groupProductsIntoShelves } from "@/lib/config/collections";
 import { isStoreLive } from "@/lib/constants";
 
@@ -17,9 +16,10 @@ interface HomePageProps {
   }>;
 }
 
-async function PartnerStudios({ products }: { products: ShopifyProduct[] }) {
-  const artists = await getEnrichedArtistsWithProducts(products);
-  return <AtelierSpotlight artists={artists.map(artist => artist.profile)} />;
+async function PartnerStudios() {
+  const artists = await artistDirectory();
+  if (!artists) return null;
+  return <AtelierSpotlight artists={artists.studios.map(artist => artist.profile)} />;
 }
 
 export default async function Home({ searchParams }: HomePageProps) {
@@ -35,7 +35,7 @@ export default async function Home({ searchParams }: HomePageProps) {
     isLive = false;
   }
 
-  // Fetch all live products directly from Shopify Storefront API
+  // The homepage shelves use the first 50 products for the selected market.
   const market = await requestMarket();
   const liveProducts = market ? (await getProductsPage({ country: market.country, first: 50 })).products : [];
 
@@ -72,7 +72,7 @@ export default async function Home({ searchParams }: HomePageProps) {
 
       {/* Partner Studios Showcase */}
       {market && <Suspense fallback={liveProducts.length ? <div aria-hidden="true" className="h-80 bg-[#F5F0E6]" /> : null}>
-        <PartnerStudios products={liveProducts} />
+        <PartnerStudios />
       </Suspense>}
     </div>
   );

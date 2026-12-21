@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boundedQuantity, changeCartVariant, matchingVariant, mergeCartItems, parseCart, stockLimitForVariant } from '../../lib/cart/items.ts';
+import { boundedQuantity, matchingVariant, mergeCartItems, parseCart, sameCartSelection, stockLimitForVariant } from '../../lib/cart/items.ts';
 import { checkoutDestination, checkoutErrorMessage, CheckoutError, type CheckoutResponse } from '../../lib/cart/checkout.ts';
 import type { CartItem, ShopifyProductVariant } from '../../lib/shopify/types.ts';
 
@@ -26,16 +26,12 @@ test('first add, repeated add and bundle/backup merge respect latest limits and 
   assert.equal(mergeCartItems([item], [{ ...item, stockLimit: 0 }])[0].quantity, 2);
 });
 
-test('switching to a lower-stock option clamps quantity and merging updates target metadata', () => {
-  const variant = { variantId: 'gid://shopify/ProductVariant/2', variantTitle: 'Red', price: '42', stockLimit: 1 };
-  assert.deepEqual(changeCartVariant([item], item.variantId, variant), [{ ...item, ...variant, quantity: 1 }]);
-  const target = { ...item, ...variant, price: '12', quantity: 1, stockLimit: 8 };
-  const merged = changeCartVariant([item, target], item.variantId, { ...variant, stockLimit: 2 });
-  assert.equal(merged.length, 1);
-  assert.equal(merged[0].quantity, 2);
-  assert.equal(merged[0].price, '42');
-  assert.equal(changeCartVariant([item], item.variantId, { ...variant, stockLimit: null })[0].stockLimit, null);
-  assert.deepEqual(changeCartVariant([item], item.variantId, { ...variant, stockLimit: 0 }), [item]);
+test('changing an option, amount or quantity invalidates the requested checkout, refreshing a limit alone does not', () => {
+  const other = { ...item, variantId: 'gid://shopify/ProductVariant/2' };
+  for (const changed of [[], [other], [item, other], [{ ...item, price: '42' }], [{ ...item, quantity: 1 }]]) {
+    assert.equal(sameCartSelection(changed, [item]), false);
+  }
+  assert.equal(sameCartSelection([{ ...item, stockLimit: 3, price: '33' }], [item]), true);
 });
 
 test('quantity and Shopify availability distinguish unavailable, tracked and backorder products', () => {

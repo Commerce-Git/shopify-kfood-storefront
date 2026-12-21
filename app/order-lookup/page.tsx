@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { readStoredValue, writeStoredValue } from "@/lib/browser-storage";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
@@ -451,7 +452,7 @@ function OrderLookupContent() {
                                 {order.lineItems.map((item, index) => (
                                   <div key={index} className="relative flex-shrink-0 group">
                                     {item.imageUrl ? (
-                                      <img
+                                      <Image width={48} height={48}
                                         src={item.imageUrl}
                                         alt={item.altText || item.title}
                                         className="w-12 h-12 rounded-xl object-cover border border-gray-100 bg-gray-50 group-hover:border-orange-200 transition-all"

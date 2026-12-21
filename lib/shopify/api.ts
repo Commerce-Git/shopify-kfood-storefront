@@ -217,10 +217,12 @@ export function getProductImageAlt(product: ShopifyProduct): string {
 /** Get all product images */
 export function getProductImages(
   product: ShopifyProduct
-): { url: string; alt: string }[] {
+): { url: string; alt: string; width: number; height: number }[] {
   return product.images.edges.map((edge) => ({
     url: edge.node.url,
     alt: edge.node.altText || product.title,
+    width: edge.node.width,
+    height: edge.node.height,
   }));
 }
 

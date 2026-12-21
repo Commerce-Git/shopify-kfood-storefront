@@ -37,7 +37,7 @@ export function getOrderStep(
   }
 }
 
-import { getArtistSlug, getArtistBySlug } from "@/lib/artists";
+import { getArtistSlug, type ArtistDirectory } from "@/lib/artists";
 import { aggregateWmsStatus } from "@/lib/orders/status";
 import type { OrderPackage, OrderPackageItem, AdminFulfillment } from "@/lib/shopify/admin";
 
@@ -73,6 +73,7 @@ export function getCarrierTrackingUrl(trackingNumber?: string | null, company?: 
  */
 export function splitOrderIntoVendorPackages(params: {
   orderId: string;
+  directory?: ArtistDirectory | null;
   lineItems: Array<{
     lineItemId?: number;
     node: {
@@ -108,6 +109,7 @@ export function splitOrderIntoVendorPackages(params: {
   // 1. Group items by canonical vendor (case-insensitive & trimmed)
   const vendorGroups = new Map<string, {
     displayName: string;
+    profileVendor?: string;
     items: OrderPackageItem[];
     required: Map<number | string, number>;
   }>();
@@ -119,7 +121,7 @@ export function splitOrderIntoVendorPackages(params: {
     const rawVendor = node.vendor?.trim() || "Blank Seoul";
     const canonicalKey = rawVendor.toLowerCase().trim();
     if (!vendorGroups.has(canonicalKey)) {
-      vendorGroups.set(canonicalKey, { displayName: rawVendor, items: [], required: new Map() });
+      vendorGroups.set(canonicalKey, { displayName: rawVendor, profileVendor: node.vendor?.trim(), items: [], required: new Map() });
     }
     const group = vendorGroups.get(canonicalKey)!;
     const key = lineItemId ?? `${canonicalKey}/${node.variantId}`;
@@ -163,11 +165,10 @@ export function splitOrderIntoVendorPackages(params: {
   }
   const singleMaker = vendorGroups.size === 1;
   const legacySingle = singleMaker && !(fulfillments || []).some(f => f.line_items?.length || f.status !== 'success');
-  for (const { displayName: vendor, items, required } of vendorGroups.values()) {
+  for (const { displayName: vendor, profileVendor, items, required } of vendorGroups.values()) {
     const vendorSlug = getArtistSlug(vendor);
     const packageId = `${orderId}-${vendorSlug}`;
-    const artistProfile = getArtistBySlug(vendorSlug, vendor);
-    const artistAvatar = artistProfile.avatar || "/assets/blank_seoul_symbol.png";
+    const profile = profileVendor ? params.directory?.byVendor.get(profileVendor)?.profile : undefined;
 
     // Resolve artisan-specific status using exact name, trimmed name, and normalized slug
     const artistRawStatus =
@@ -213,7 +214,8 @@ export function splitOrderIntoVendorPackages(params: {
       packageId,
       vendor,
       vendorSlug,
-      artistAvatar,
+      profileSlug: profile?.slug,
+      artistAvatar: profile?.avatar,
       items,
       step,
       wmsStatus,

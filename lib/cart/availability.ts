@@ -1,10 +1,10 @@
 import { stockLimitForVariant } from './items.ts';
-import type { BagQuote } from './market-prices.ts';
+import { isUsdAmount, saleMessage, type BagQuote } from './market-prices.ts';
 import type { ShopifyProductVariant } from '../shopify/types.ts';
 
 export type BagVariant = Pick<ShopifyProductVariant,
   'id' | 'sku' | 'availableForSale' | 'quantityAvailable' | 'currentlyNotInStock' | 'price'
-> & { product: { id: string } };
+> & { product: { id: string; handle?: string } };
 
 type Option = { sku?: string; shopify_variant_id?: string; stock?: number | string };
 type Product = {
@@ -16,12 +16,14 @@ type Product = {
   sales_sync?: Record<string, { variant?: string }> | null;
   option_sync?: { added?: string[] } | null;
 };
-
+type FixedPrice = { variantId: string; amount: number | null; confirmedAmount?: number | null };
 export type MarketPriceRow = {
   master_products: Product;
   shopify_sync: {
     productId?: string;
-    variants?: { variantId: string; amount: number | null }[];
+    listId?: string;
+    state?: string;
+    variants?: FixedPrice[];
   } | null;
 };
 
@@ -41,52 +43,89 @@ function readVariants(value: unknown): Option[] | null {
   return variants;
 }
 
-function balance(product: Product, remote: BagVariant): number | null {
-  const options = readVariants(product.options);
-  if (!options) return null;
-  // Match the admin's sales_stock_map. Even a single remaining option uses
-  // stock_quantity and the empty checkpoint key. Never use shopify_stock.
-  const multi = options.length > 1;
-  const units: Option[] = options.length ? options : [{}];
-  const skuOf = (v: Option) => v.sku?.trim() || (multi ? '' : product.sku?.trim() || '');
-  const checkpointId = (v: Option) => product.sales_sync?.[multi ? skuOf(v) : '']?.variant;
-  const sku = remote.sku?.trim();
-  // A matching SKU may fill a missing link, but never override a conflicting ID.
-  const matches = units.filter(v => v.shopify_variant_id === remote.id || checkpointId(v) === remote.id ||
-    (sku && skuOf(v) === sku));
-  if (matches.length !== 1) return null;
-  const option = matches[0];
-  const key = skuOf(option);
-  if (multi && (!key || units.some(v => v !== option && skuOf(v) === key))) return null;
-  if ([option.shopify_variant_id, checkpointId(option)].some(id => id && id !== remote.id)) return null;
-  const added = product.option_sync?.added;
-  if (added?.length && (!key || added.includes(key))) return 0;
-
-  const raw = multi ? option.stock : product.stock_quantity;
-  const quantity = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
-  return typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : null;
+// null records a collision, so a duplicate can't fall back to the first match.
+function indexUnique<T>(map: Map<string, T | null>, key: string | undefined, value: T) {
+  if (key) map.set(key, map.has(key) ? null : value);
 }
 
-export function quoteBagItem(id: string, quantity: number, variant: BagVariant | null,
-  row: MarketPriceRow | null | undefined): BagQuote {
-  const unavailable = { id, issue: 'Unavailable for this destination.', maxQuantity: 0 };
-  const unconfirmed = { id, issue: 'Price is being confirmed for this destination.' };
-  if (variant?.id !== id || variant.availableForSale !== true) return unavailable;
-  const storeLimit = stockLimitForVariant(variant);
-  if (storeLimit === 0 || (storeLimit !== null && !Number.isSafeInteger(storeLimit))) return unavailable;
-  if (!row) return unconfirmed;
-  const { master_products: product, shopify_sync: receipt } = row;
-  if (product.net_weight_sales_hold !== false) return unavailable;
-  if (product.shopify_product_id !== variant.product.id || receipt?.productId !== variant.product.id) return unconfirmed;
-  const fixed = receipt.variants?.filter(v => v.variantId === id);
-  const { amount, currencyCode } = variant.price;
-  if (fixed?.length !== 1 || currencyCode !== 'USD' || !Number.isFinite(Number(amount)) ||
-      Number(amount) <= 0 || Number(amount) !== Number(fixed[0].amount)) return unconfirmed;
-  const available = balance(product, variant);
-  if (available === null) return { id, issue: 'We couldn’t confirm availability. Please try again.' };
-  const maxQuantity = Math.min(available, storeLimit ?? available);
-  if (maxQuantity === 0) return { id, issue: 'Sold out.', maxQuantity };
-  return quantity > maxQuantity
-    ? { id, amount, maxQuantity, quantityExceeded: true }
-    : { id, amount, maxQuantity };
+function stockLookup(product: Product) {
+  const options = readVariants(product.options);
+  if (!options) return () => null;
+  const multi = options.length > 1;
+  const skuOf = (v: Option) => v.sku?.trim() || (multi ? '' : product.sku?.trim() || '');
+  const checkpointId = (v: Option) => product.sales_sync?.[multi ? skuOf(v) : '']?.variant;
+  const byId = new Map<string, Option | null>();
+  const bySku = new Map<string, Option | null>();
+  for (const v of options.length ? options : [{}]) {
+    indexUnique(byId, v.shopify_variant_id, v);
+    const checkpoint = checkpointId(v);
+    if (checkpoint !== v.shopify_variant_id) indexUnique(byId, checkpoint, v);
+    indexUnique(bySku, skuOf(v), v);
+  }
+  const added = product.option_sync?.added;
+  if (added != null && !Array.isArray(added)) return () => null;
+  const pending = new Set(added);
+  return (remote: BagVariant) => {
+    const idMatch = byId.get(remote.id);
+    const skuMatch = bySku.get(remote.sku?.trim() || '');
+    if (idMatch === null || skuMatch === null || (idMatch && skuMatch && idMatch !== skuMatch)) return null;
+    const option = idMatch ?? skuMatch;
+    if (!option) return null;
+    const key = skuOf(option);
+    if (multi && (!key || bySku.get(key) !== option)) return null;
+    if ([option.shopify_variant_id, checkpointId(option)].some(id => id && id !== remote.id)) return null;
+    if (pending.size && (!key || pending.has(key))) return 0;
+    // The last remaining option uses the product balance and empty checkpoint key.
+    const raw = multi ? option.stock : product.stock_quantity;
+    const quantity = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+    return typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : null;
+  };
+}
+
+export function blockedQuote(id: string, reason: keyof typeof saleMessage): BagQuote {
+  return { id, reason, issue: saleMessage[reason], ...(['SOLD_OUT','UNAVAILABLE'].includes(reason) && { maxQuantity: 0 }) };
+}
+
+/** Build one index per product and destination, scoped to a single fresh request. */
+export function productQuoter(row: MarketPriceRow | null | undefined) {
+  const product = row?.master_products;
+  const receipt = row?.shopify_sync;
+  const balance = product && stockLookup(product);
+  const fixed = new Map<string, FixedPrice | null>();
+  if (Array.isArray(receipt?.variants)) {
+    for (const v of receipt.variants) indexUnique(fixed, v?.variantId, v);
+  }
+
+  return (id: string, quantity: number, variant: BagVariant | null): BagQuote => {
+    if (variant?.id !== id || !variant.product?.id) return blockedQuote(id, 'UNAVAILABLE');
+    if (product && product.net_weight_sales_hold !== false) return blockedQuote(id, 'UNAVAILABLE');
+    const entry = fixed.get(id);
+    // Only old, fully verified receipts may use amount alone. A partial readback
+    // can contain Shopify prices that were never approved for this option.
+    const confirmed = entry?.confirmedAmount === undefined && receipt?.state === 'verified'
+      ? entry?.amount : entry?.confirmedAmount;
+    const amount = variant.price?.amount;
+    if (!product || !balance || product.shopify_product_id !== variant.product.id ||
+        receipt?.productId !== variant.product.id || typeof receipt.listId !== 'string' || !receipt.listId.trim() ||
+        !['verified', 'pending', 'attention'].includes(receipt.state ?? '') ||
+        !entry || !Number.isFinite(confirmed) || !confirmed || confirmed <= 0 ||
+        entry.amount !== confirmed || variant.price?.currencyCode !== 'USD' || !isUsdAmount(amount) || Number(amount) !== confirmed) {
+      return blockedQuote(id, 'PRICE_PENDING');
+    }
+    const available = balance(variant);
+    const storeLimit = stockLimitForVariant(variant);
+    if (available === null || typeof variant.availableForSale !== 'boolean' ||
+        (variant.currentlyNotInStock != null && typeof variant.currentlyNotInStock !== 'boolean') ||
+        (variant.quantityAvailable != null && !Number.isSafeInteger(variant.quantityAvailable)) ||
+        (storeLimit !== null && !Number.isSafeInteger(storeLimit))) return blockedQuote(id, 'CHECK_FAILED');
+    const maxQuantity = Math.min(available, storeLimit ?? available);
+    if (maxQuantity === 0) return { ...blockedQuote(id, 'SOLD_OUT'), amount };
+    return quantity > maxQuantity
+      ? { id, amount, maxQuantity, quantityExceeded: true, reason: 'QUANTITY_LIMIT' }
+      : { id, amount, maxQuantity };
+  };
+}
+
+export function quoteBagItem(id: string, quantity: number, variant: BagVariant | null, row: MarketPriceRow | null | undefined) {
+  return productQuoter(row)(id, quantity, variant);
 }

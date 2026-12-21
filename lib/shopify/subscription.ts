@@ -13,12 +13,12 @@ const messages = {
 };
 
 const findCustomer = `query FindCustomer($query: String!) {
-  customers(first: 1, query: $query) { edges { node { id email } } }
+  customers(first: 1, query: $query) { edges { node { id defaultEmailAddress { emailAddress } } } }
 }`;
 
 const updateCustomer = `mutation SubscribeCustomer($input: CustomerInput!, $id: ID!, $tags: [String!]!) {
   customerUpdate(input: $input) {
-    customer { id emailMarketingConsent { marketingState } }
+    customer { id defaultEmailAddress { marketingState } }
     userErrors { field message }
   }
   tagsAdd(id: $id, tags: $tags) { node { id } userErrors { field message } }
@@ -62,7 +62,7 @@ export async function subscribeCustomer(
 
     if (existing) {
       const customer = edges[0]?.node;
-      if (!customer?.id || customer.email?.trim().toLowerCase() !== email) {
+      if (!customer?.id || customer.defaultEmailAddress?.emailAddress?.trim().toLowerCase() !== email) {
         return NextResponse.json({ error: 'Customer identity could not be verified.' }, { status: 502 });
       }
       const { data } = await adminGraphQL(updateCustomer, {
@@ -71,7 +71,7 @@ export async function subscribeCustomer(
       const consent = data?.customerUpdate;
       const tagged = data?.tagsAdd;
       if (consent?.userErrors?.length || tagged?.userErrors?.length ||
-          consent?.customer?.emailMarketingConsent?.marketingState !== 'SUBSCRIBED' || tagged?.node?.id !== customer.id) {
+          consent?.customer?.defaultEmailAddress?.marketingState !== 'SUBSCRIBED' || tagged?.node?.id !== customer.id) {
         return failure(502, 'Could not save your subscription. Please try again.');
       }
     } else {

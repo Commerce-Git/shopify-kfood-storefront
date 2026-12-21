@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { useCart } from "@/app/components/CartProvider";
 import { isStoreLive } from "@/lib/constants";
 import PrelaunchWaitlistCard from "@/app/components/PrelaunchWaitlistCard";
+import BagAdditionNotice from "./BagAdditionNotice";
 import { BagPriceStatus, ItemPriceNotice } from "./BagPriceStatus";
 import Modal from './Modal';
 
@@ -16,6 +17,7 @@ export default function CartDrawer() {
     items,
     itemCount,
     subtotal,
+    pricing,
     isCartOpen,
     setIsCartOpen,
     updateQuantity,
@@ -88,6 +90,7 @@ export default function CartDrawer() {
 
         {/* Scrollable Item List (Strictly Added Items Only, Zero Upsell Noise) */}
         <div className="flex-1 overflow-y-auto px-5 divide-y divide-[#E8DFC8]/40">
+          <BagAdditionNotice />
           <BagPriceStatus />
           {items.length === 0 ? (
             <div className="py-16 text-center">
@@ -111,7 +114,7 @@ export default function CartDrawer() {
             </div>
           ) : (
             items.map((item) => {
-              const lineTotal = (parseFloat(item.price) * item.quantity).toFixed(2);
+              const lineTotal = pricing.priced.has(item.variantId) ? (Number(item.price) * item.quantity).toFixed(2) : null;
 
               return (
                 <div key={item.variantId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -149,8 +152,8 @@ export default function CartDrawer() {
                       </p>
                     )}
                     <p className="text-xs font-extrabold text-[#18181B] mt-1">
-                      ${lineTotal}
-                      {item.quantity > 1 && (
+                      {lineTotal ? '$' + lineTotal : '—'}
+                      {lineTotal && item.quantity > 1 && (
                         <span className="text-[10px] text-[#71717A] font-normal ml-1">
                           (${item.price} ea)
                         </span>
@@ -209,7 +212,7 @@ export default function CartDrawer() {
             <div className="flex items-center justify-between text-sm">
               <span className="font-medium text-[#71717A]">Subtotal</span>
               <span className="font-extrabold text-base text-[#18181B]">
-                ${subtotal.toFixed(2)}
+                {pricing.ready ? '$' + subtotal.toFixed(2) : '—'}
               </span>
             </div>
 

@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
         o.financialStatus !== "VOIDED"
     );
 
-    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor } = await getOrderProgress(activeOrders);
+    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor, directory } = await getOrderProgress(activeOrders);
 
     const publicOrders = activeOrders.map((order) => {
       const viewResult = viewStatusMap[order.id];
@@ -107,6 +107,7 @@ export async function POST(request: NextRequest) {
 
       const packages = splitOrderIntoVendorPackages({
         orderId: order.id,
+        directory,
         lineItems: order.lineItems.edges,
         artistStatusMap: artistStatusByOrderAndVendor[order.id] || {},
         orderFulfillmentStatus: order.fulfillmentStatus,

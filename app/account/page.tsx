@@ -92,7 +92,7 @@ function AccountContent() {
         if (!controller.signal.aborted) setCouponsLoading(false);
       }
     }
-    if (!isLoading && user) {
+    if (!isLoading && user?.id) {
       fetchCoupons();
     }
     return () => controller.abort();

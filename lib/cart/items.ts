@@ -30,27 +30,21 @@ export function parseCart(stored: string | null): CartItem[] {
 
 /** Latest observed metadata wins; the cart is only an estimate until Shopify checkout. */
 export function mergeCartItems(current: CartItem[], incoming: CartItem[]): CartItem[] {
-  const result = [...current];
+  const result = new Map(current.map(item => [item.variantId, item]));
   for (const item of incoming) {
-    const index = result.findIndex(existing => existing.variantId === item.variantId);
-    const existing = result[index];
+    const existing = result.get(item.variantId);
     const stockLimit = item.stockLimit === undefined ? existing?.stockLimit : item.stockLimit;
     const quantity = Math.max(existing?.quantity ?? 0, boundedQuantity((existing?.quantity ?? 0) + item.quantity, stockLimit));
     if (!quantity) continue;
-    const merged = { ...existing, ...item, stockLimit, quantity };
-    if (index < 0) result.push(merged);
-    else result[index] = merged;
+    result.set(item.variantId, { ...existing, ...item, stockLimit, quantity });
   }
-  return result;
+  return [...result.values()];
 }
 
-export function changeCartVariant(current: CartItem[], oldId: string, variant: Pick<CartItem, 'variantId' | 'variantTitle' | 'price'> & Partial<Pick<CartItem, 'image' | 'stockLimit'>>): CartItem[] {
-  const item = current.find(line => line.variantId === oldId);
-  if (!item || variant.stockLimit === 0) return current;
-  return mergeCartItems(current.filter(line => line.variantId !== oldId), [{
-    ...item, ...variant, image: variant.image || item.image,
-    stockLimit: variant.stockLimit === undefined && oldId !== variant.variantId ? null : (variant.stockLimit === undefined ? item.stockLimit : variant.stockLimit),
-  }]);
+export function sameCartSelection(current: CartItem[], expected: CartItem[]) {
+  return current.length === expected.length && current.every((item, index) =>
+    item.variantId === expected[index].variantId && item.quantity === expected[index].quantity &&
+    Number(item.price) === Number(expected[index].price));
 }
 
 export function matchingVariant(variants: ShopifyProductVariant[], options: Record<string, string>) {

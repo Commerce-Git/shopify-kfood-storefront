@@ -2,8 +2,10 @@ import { requestMarket } from '@/lib/markets/request';
 import { marketUnavailable } from '@/lib/markets/registry';
 import { errorMessage } from "@/lib/errors";
 import { NextResponse } from "next/server";
-import { getAllProducts, getSavedProducts } from "@/lib/shopify/api";
-import { getArtistSlug, getArtistBySlug } from "@/lib/artists";
+import { getSavedProducts } from "@/lib/shopify/api";
+import { artistDirectory } from "@/lib/artist-directory";
+import type { ArtistDirectory, Studio, StudioProfile } from "@/lib/artists";
+import { latestArtistIds } from "@/lib/shopify/artist-products";
 import type { ShopifyImage, ShopifyProduct } from "@/lib/shopify/types";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +15,7 @@ export interface WishlistProductItem {
   handle: string;
   title: string;
   vendor: string;
-  artistSlug: string;
+  artistSlug: string | null;
   artistName: string;
   price: string;
   compareAtPrice?: string | null;
@@ -23,9 +25,8 @@ export interface WishlistProductItem {
   image: ShopifyImage | null;
 }
 
-function formatProduct(p: ShopifyProduct): WishlistProductItem {
-  const vendorSlug = getArtistSlug(p.vendor || "");
-  const artistProfile = getArtistBySlug(vendorSlug, p.vendor);
+function formatProduct(p: ShopifyProduct, directory: ArtistDirectory | null): WishlistProductItem {
+  const artist = directory?.byVendor.get(p.vendor?.trim());
   const selectedVariant = p.variants?.edges?.find(edge => edge.node.availableForSale)?.node || p.variants?.edges?.[0]?.node;
   const imageNode = selectedVariant?.image || p.images?.edges?.[0]?.node || null;
 
@@ -43,8 +44,8 @@ function formatProduct(p: ShopifyProduct): WishlistProductItem {
     handle: p.handle,
     title: p.title,
     vendor: p.vendor || "Blank Seoul",
-    artistSlug: artistProfile.slug,
-    artistName: artistProfile.name,
+    artistSlug: artist?.profile.slug ?? null,
+    artistName: p.vendor?.trim() || "Blank Seoul",
     price: priceFormatted,
     compareAtPrice: compareFormatted,
     availableForSale: selectedVariant?.availableForSale ?? true,
@@ -81,35 +82,42 @@ export async function GET(request: Request) {
         success: true,
         products: [],
         studioWorks: {},
+        studioProfiles: {},
       });
     }
 
-    // 1. Fetch live products from Shopify (benefiting from Next.js Data Cache revalidate: 60)
-    const market = await requestMarket();
-    if (!market) return marketUnavailable();
-    const allProducts = cleanSlugs.length ? await getAllProducts(50, market.country) : [];
+    // Login sync and the saved-items tab need names only, regardless of destination.
+    const profilesOnly = searchParams.get("profilesOnly") === "1";
+    const market = profilesOnly ? null : await requestMarket();
+    if (!market && !profilesOnly) return marketUnavailable();
 
-    // 2. Dual-matching for individual wishlist handles/IDs
-    let products: WishlistProductItem[] = [];
-    if (cleanItems.length > 0) {
-      products = (await getSavedProducts(cleanItems, market.country)).map(formatProduct);
+    const [directory, saved] = await Promise.all([
+      artistDirectory(),
+      market ? getSavedProducts(cleanItems, market.country) : [],
+    ]);
+    const products = saved.map(product => formatProduct(product, directory));
+    const studioWorks: Record<string, WishlistProductItem[]> = Object.create(null);
+    const studioProfiles: Record<string, StudioProfile> = Object.create(null);
+    if (cleanSlugs.length && !directory) throw new Error('Unable to load followed studios');
+    const requested = new Map<string, Studio>();
+    for (const slug of cleanSlugs) {
+      const studio = directory?.bySlug.get(slug);
+      if (studio) {
+        requested.set(slug, studio);
+        studioProfiles[slug] = studio.profile;
+      }
     }
-
-    // 3. Match top 3 newest signature works for each requested followed artist slug
-    const studioWorks: Record<string, WishlistProductItem[]> = {};
-    if (cleanSlugs.length > 0) {
-      for (const slug of cleanSlugs) {
-        const artistProducts = allProducts.filter((p) => {
-          const pSlug = getArtistSlug(p.vendor || "").toLowerCase();
-          return pSlug === slug;
+    if (market && directory && requested.size) {
+      const ids = await latestArtistIds(market.country, [...new Set(requested.values())]);
+      const works = await getSavedProducts([...ids.values()].flatMap(group => [...group]), market.country);
+      const byId = new Map(works.map(product => [product.id, product]));
+      for (const [slug, studio] of requested) {
+        const latest = ids.get(studio.profile.slug) ?? [];
+        studioWorks[slug] = [...latest].flatMap(id => {
+          const product = byId.get(id);
+          return product && directory.byVendor.get(product.vendor?.trim()) === studio
+            ? [formatProduct(product, directory)] : [];
         });
-        // Explicitly sort by createdAt descending (newest atelier drops first)
-        artistProducts.sort((a, b) => {
-          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return timeB - timeA;
-        });
-        studioWorks[slug] = artistProducts.slice(0, 3).map(formatProduct);
       }
     }
 
@@ -117,6 +125,7 @@ export async function GET(request: Request) {
       success: true,
       products,
       studioWorks,
+      studioProfiles,
       totalCount: products.length,
     });
   } catch (error: unknown) {

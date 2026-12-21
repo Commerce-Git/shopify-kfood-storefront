@@ -93,6 +93,7 @@ export default function EtsyHorizontalShelf({
 
           <Link
             href={viewAllHref}
+            prefetch={false}
             className="group/btn inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full border border-[#E4E4E7] bg-white text-xs font-semibold text-[#18181B] hover:border-[#C25E38] hover:text-[#C25E38] hover:bg-[#FAF9F6] transition-all shadow-2xs shrink-0 mb-1"
           >
             <span>View all</span>

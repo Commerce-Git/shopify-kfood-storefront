@@ -19,7 +19,7 @@ export interface WaitlistItem {
   price?: string;
 }
 
-export function useLaunchWaitlist() {
+export function useLaunchWaitlist(enabled = true) {
   const { user } = useAuth();
   const [email, setEmail] = useState("");
   const [isRegistered, setIsRegistered] = useState(false);
@@ -50,6 +50,7 @@ export function useLaunchWaitlist() {
   }, [user?.email]);
 
   useEffect(() => {
+    if (!enabled) return;
     syncFromStorage();
 
     // Listen for storage events across tabs
@@ -61,10 +62,11 @@ export function useLaunchWaitlist() {
 
     window.addEventListener("storage", handleStorageChange);
     return () => window.removeEventListener("storage", handleStorageChange);
-  }, [syncFromStorage]);
+  }, [enabled, syncFromStorage]);
 
   // Check if logged-in user is already subscribed on Shopify/DB
   useEffect(() => {
+    if (!enabled) return;
     const targetEmail = user?.email?.trim()?.toLowerCase();
     if (!targetEmail) return;
 
@@ -98,7 +100,7 @@ export function useLaunchWaitlist() {
     return () => {
       isMounted = false;
     };
-  }, [user?.email]);
+  }, [enabled, user?.email]);
 
   const submitWaitlist = useCallback(
     async (items: WaitlistItem[], emailOverride?: string) => {
@@ -158,13 +160,14 @@ export function useLaunchWaitlist() {
 
   // Intra-window event listener
   useEffect(() => {
+    if (!enabled) return;
     const handleCustomUpdate = () => {
       syncFromStorage();
     };
 
     window.addEventListener("blank_seoul_waitlist_updated", handleCustomUpdate);
     return () => window.removeEventListener("blank_seoul_waitlist_updated", handleCustomUpdate);
-  }, [syncFromStorage]);
+  }, [enabled, syncFromStorage]);
 
   const editEmail = useCallback(() => {
     isManualEditRef.current = true;

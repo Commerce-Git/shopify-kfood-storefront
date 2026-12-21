@@ -39,7 +39,6 @@ export default function OrderStatusBar({ step, theme = "dark" }: OrderStatusBarP
         {STEPS.map((item, i) => {
           const isCompleted = i < step || (isDelivered && i === step);
           const isCurrent = i === step && !isDelivered;
-          const isFuture = i > step;
 
           return (
             <div key={item.label} className="relative flex flex-col items-center z-10 flex-1">

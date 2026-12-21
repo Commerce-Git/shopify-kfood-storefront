@@ -1,7 +1,7 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState, useEffect } from "react";
-import Link from "next/link";
 import type { Review, ReviewItem } from "@/lib/types/review";
 
 export type { ReviewItem };
@@ -208,7 +208,7 @@ export default function Reviews({ initialReviews, initialAvgRating, title, subti
                       key={i}
                       className="w-16 h-16 rounded-lg bg-black/30 overflow-hidden border border-white/10"
                     >
-                      <img
+                      <Image width={64} height={64} unoptimized
                         src={url}
                         alt={`Review photo ${i + 1}`}
                         className="w-full h-full object-cover"

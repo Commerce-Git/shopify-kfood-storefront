@@ -1,6 +1,7 @@
 "use client";
 
-import { stockLimitForVariant, boundedQuantity } from "@/lib/cart/items";
+import { canBuy, type BagQuote } from "@/lib/cart/market-prices";
+import { blockedLabel, SaleStatus } from "./SaleStatus";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Image from "next/image";
 import type { ShopifyProduct } from "@/lib/shopify/types";
@@ -15,8 +16,10 @@ interface MobileStickyBottomBarProps {
   setSelectedOptions: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   allOptions: { name: string; values: string[] }[];
   selectedVariant: ShopifyProduct["variants"]["edges"][number]["node"] | null;
-  price: string;
-  currency: string;
+  quote?: BagQuote;
+  displayPrice: string;
+  quantity: number;
+  setQuantity: (quantity: number) => void;
   targetRef: React.RefObject<HTMLDivElement | null>;
   isOptionValueSoldOut: (optionName: string, value: string) => boolean;
 }
@@ -27,16 +30,14 @@ export default function MobileStickyBottomBar({
   setSelectedOptions,
   allOptions,
   selectedVariant,
-  price,
-  currency,
+  quote, displayPrice, quantity, setQuantity,
   targetRef,
   isOptionValueSoldOut,
 }: MobileStickyBottomBarProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [quantity, setQuantity] = useState(1);
   const [isAdding, setIsAdding] = useState(false);
-  const { addToCart } = useCart();
+  const { addToCart, actions } = useCart();
 
   // Modern React 19 storage subscription for wishlist
   const isSaved = useSyncExternalStore(
@@ -73,25 +74,23 @@ export default function MobileStickyBottomBar({
 
   // Image for active variant or product thumbnail
   const activeImage = selectedVariant?.image || product.images.edges[0]?.node || null;
-  const stockLimit = selectedVariant ? stockLimitForVariant(selectedVariant) : 0;
-  const selectedQuantity = boundedQuantity(quantity, stockLimit) || 1;
-  const isSoldOut = !selectedVariant?.availableForSale || stockLimit === 0;
+  const stockLimit = quote?.maxQuantity ?? 0;
+  const blocked = !canBuy(quote);
 
   // Selected options summary (e.g., "RED / Small")
   const selectedOptionsSummary = Object.values(selectedOptions).filter(Boolean).join(" · ");
 
-  const handleDirectAddToCart = () => {
-    if (isSoldOut || !selectedVariant?.id) return;
+  const handleDirectAddToCart = async () => {
+    if (blocked || !selectedVariant?.id || !quote?.amount) return;
     setIsAdding(true);
 
-    addToCart({
+    await addToCart({
       variantId: selectedVariant.id,
       productHandle: product.handle,
       title: product.title,
       variantTitle: selectedVariant.title || selectedOptionsSummary,
-      price: price,
-      quantity: selectedQuantity,
-      stockLimit,
+      price: quote.amount,
+      quantity,
       image: activeImage
         ? {
             url: activeImage.url,
@@ -102,10 +101,8 @@ export default function MobileStickyBottomBar({
         : null,
     });
 
-    setTimeout(() => {
-      setIsAdding(false);
-      setIsDrawerOpen(false);
-    }, 400);
+    setIsAdding(false);
+    setIsDrawerOpen(false);
   };
 
   return (
@@ -132,7 +129,7 @@ export default function MobileStickyBottomBar({
             className="flex items-center gap-3 text-left min-w-0 flex-1 group cursor-pointer"
           >
             {activeImage && (
-              <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-[#E8DFC8] bg-[#FAF9F6] shadow-2xs">
+              <div className="hidden min-[440px]:block relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-[#E8DFC8] bg-[#FAF9F6] shadow-2xs">
                 <Image
                   src={activeImage.url}
                   alt={activeImage.altText || product.title}
@@ -145,7 +142,7 @@ export default function MobileStickyBottomBar({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-bold text-[#18181B] truncate">
-                  {selectedOptionsSummary ? `${product.title} · ${selectedOptionsSummary}` : product.title}
+                  {product.title}
                 </span>
                 {allOptions.length > 0 && (
                   <span className="text-[10px] text-[#C25E38] font-semibold underline shrink-0 hover:text-[#18181B] transition-colors">
@@ -153,19 +150,11 @@ export default function MobileStickyBottomBar({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-sm font-extrabold text-[#18181B]" style={{ fontFamily: "var(--font-heading)" }}>
-                  {formatPrice(price, currency)}
-                </span>
-                {isSoldOut ? (
-                  <span className="text-[10px] font-bold text-rose-600 uppercase bg-rose-50 px-1.5 py-0.5 rounded">
-                    Sold Out
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                    In Stock
-                  </span>
-                )}
+              <div className="flex items-center gap-2 mt-0.5 text-xs text-stone-700">
+                {quote?.amount && <span className="text-sm font-extrabold text-[#18181B]" style={{ fontFamily: "var(--font-heading)" }}>
+                  {displayPrice}
+                </span>}
+                {selectedOptionsSummary && <span className="truncate">{selectedOptionsSummary}</span>}
               </div>
             </div>
           </button>
@@ -179,7 +168,7 @@ export default function MobileStickyBottomBar({
                 e.stopPropagation();
                 toggleWishlist(product.id, product.handle);
               }}
-              className={`w-11 h-11 rounded-full flex items-center justify-center border transition-all duration-200 active:scale-90 cursor-pointer shadow-2xs ${
+              className={`w-11 h-11 rounded-full hidden min-[380px]:flex items-center justify-center border transition-all duration-200 active:scale-90 cursor-pointer shadow-2xs ${
                 isSaved
                   ? "bg-[#FBF6F0] border-[#C25E38] text-[#C25E38]"
                   : "bg-white border-[#E8DFC8] text-[#18181B]/70 hover:text-[#C25E38]"
@@ -205,11 +194,11 @@ export default function MobileStickyBottomBar({
             <button
               type="button"
               onClick={allOptions.length > 0 && !selectedOptionsSummary ? () => setIsDrawerOpen(true) : handleDirectAddToCart}
-              disabled={isSoldOut || isAdding}
+              disabled={blocked || isAdding || actions.checking}
               className={`
-                px-5 py-3 rounded-full text-xs font-bold uppercase tracking-wider transition-all duration-200 shrink-0 shadow-sm cursor-pointer
-                ${isSoldOut
-                  ? "bg-stone-200 text-stone-400 cursor-not-allowed border border-stone-300"
+                min-h-11 px-3 py-3 rounded-full text-xs font-bold transition-all duration-200 shrink-0 shadow-sm cursor-pointer
+                ${blocked
+                  ? "bg-stone-200 text-stone-700 cursor-not-allowed border border-stone-300"
                   : "bg-[#18181B] hover:bg-[#C25E38] active:scale-95 text-white"
                 }
               `}
@@ -219,8 +208,8 @@ export default function MobileStickyBottomBar({
                   <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   Adding...
                 </span>
-              ) : isSoldOut ? (
-                "Sold Out"
+              ) : blocked ? (
+                blockedLabel(quote)
               ) : (
                 "Add to Cart"
               )}
@@ -253,9 +242,9 @@ export default function MobileStickyBottomBar({
                   <h3 className="text-sm font-bold text-[#18181B] line-clamp-1" style={{ fontFamily: "var(--font-heading)" }}>
                     {product.title}
                   </h3>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-base font-extrabold text-[#18181B]" style={{ fontFamily: "var(--font-heading)" }}>
-                      {formatPrice(price, currency)}
+                      {displayPrice}
                     </span>
                     <span className="text-[10px] text-[#C25E38] font-bold bg-[#F4EFE6] px-2 py-0.5 rounded-full border border-[#E8DFC8]">
                       🇰🇷 Direct from Korea
@@ -325,6 +314,7 @@ export default function MobileStickyBottomBar({
 
             {/* Quantity Selector + Confirm Button */}
             <div className="pt-4 space-y-4">
+              {blocked && quote && <SaleStatus quote={quote} />}
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#18181B] uppercase tracking-wider">
                   Quantity
@@ -332,21 +322,21 @@ export default function MobileStickyBottomBar({
                 <div className="flex items-center border border-[#E8DFC8] rounded-xl bg-white shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setQuantity(Math.max(1, selectedQuantity - 1))}
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
                     aria-label="Decrease quantity"
-                    disabled={selectedQuantity <= 1 || isSoldOut}
+                    disabled={quantity <= 1 || blocked}
                     className="w-9 h-9 flex items-center justify-center text-sm font-bold text-[#18181B] disabled:opacity-30 hover:bg-stone-50 rounded-l-xl transition-colors"
                   >
                     −
                   </button>
                   <span className="w-8 text-center text-xs font-bold text-[#18181B]">
-                    {selectedQuantity}
+                    {quantity}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setQuantity(selectedQuantity + 1)}
+                    onClick={() => setQuantity(quantity + 1)}
                     aria-label="Increase quantity"
-                    disabled={isSoldOut || (stockLimit != null && selectedQuantity >= stockLimit)}
+                    disabled={blocked || (stockLimit != null && quantity >= stockLimit)}
                     className="w-9 h-9 flex items-center justify-center text-sm font-bold text-[#18181B] disabled:opacity-30 hover:bg-stone-50 rounded-r-xl transition-colors"
                   >
                     +
@@ -388,11 +378,11 @@ export default function MobileStickyBottomBar({
                 <button
                   type="button"
                   onClick={handleDirectAddToCart}
-                  disabled={isSoldOut || isAdding}
+                  disabled={blocked || isAdding || actions.checking}
                   className={`
                     flex-1 py-4 rounded-full text-sm font-bold uppercase tracking-wider transition-all duration-200 shadow-md text-center
-                    ${isSoldOut
-                      ? "bg-stone-200 text-stone-400 cursor-not-allowed border border-stone-300"
+                    ${blocked
+                      ? "bg-stone-200 text-stone-700 cursor-not-allowed border border-stone-300"
                       : "bg-[#18181B] hover:bg-[#C25E38] active:scale-[0.99] text-white"
                     }
                   `}
@@ -402,10 +392,10 @@ export default function MobileStickyBottomBar({
                       <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       Adding to Bag...
                     </span>
-                  ) : isSoldOut ? (
-                    "Currently Sold Out"
+                  ) : blocked ? (
+                    blockedLabel(quote)
                   ) : (
-                    `Add to Cart · ${formatPrice(String(parseFloat(price) * quantity), currency)}`
+                    `Add to Cart · ${formatPrice(String(Number(quote?.amount) * quantity), "USD")}`
                   )}
                 </button>
               </div>

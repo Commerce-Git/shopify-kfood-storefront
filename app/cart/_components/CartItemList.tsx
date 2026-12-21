@@ -9,9 +9,7 @@ import type { CartItem } from "@/lib/shopify/types";
 export interface ProductVariantOption {
   id: string;
   title: string;
-  price: string;
   availableForSale: boolean;
-  stockLimit?: number | null;
   image?: {
     url: string;
     altText?: string | null;
@@ -20,6 +18,7 @@ export interface ProductVariantOption {
 
 interface CartItemListProps {
   items: CartItem[];
+  priced: ReadonlySet<string>;
   productVariantsMap: Record<string, ProductVariantOption[]>;
   updateQuantity: (variantId: string, quantity: number) => void;
   removeFromCart: (variantId: string) => void;
@@ -28,6 +27,7 @@ interface CartItemListProps {
 
 export default function CartItemList({
   items,
+  priced,
   productVariantsMap,
   updateQuantity,
   removeFromCart,
@@ -50,7 +50,7 @@ export default function CartItemList({
       {/* Items List */}
       <div className="divide-y divide-[#E8DFC8]/40">
         {items.map((item) => {
-          const lineTotal = (parseFloat(item.price) * item.quantity).toFixed(2);
+          const lineTotal = priced.has(item.variantId) ? (Number(item.price) * item.quantity).toFixed(2) : null;
           const variants = productVariantsMap[item.productHandle];
 
           return (
@@ -132,7 +132,7 @@ export default function CartItemList({
                             value={v.id}
                             disabled={!v.availableForSale}
                           >
-                            {v.title}{v.id !== item.variantId && v.availableForSale ? ` ($${v.price})` : ""}{" "}
+                            {v.title}{" "}
                             {!v.availableForSale ? "— Sold Out" : ""}
                           </option>
                         ))}
@@ -152,8 +152,8 @@ export default function CartItemList({
                   {/* Price Breakdown */}
                   <div className="min-w-0">
                     <p className="text-sm sm:text-base font-extrabold text-[#18181B] leading-none">
-                      ${lineTotal}
-                      {item.quantity > 1 && (
+                      {lineTotal ? '$' + lineTotal : '—'}
+                      {lineTotal && item.quantity > 1 && (
                         <span className="text-xs text-[#71717A] font-normal ml-1.5 whitespace-nowrap">
                           (${item.price} each)
                         </span>

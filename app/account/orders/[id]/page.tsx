@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import OrderStatusNotice from "@/app/components/OrderStatusNotice";
 import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
@@ -8,10 +9,10 @@ import { useAccountOrders } from "@/lib/orders/useAccountOrders";
 import { useAuth } from "@/app/components/AuthProvider";
 import { getOrderStep } from "@/lib/shopify/order-utils";
 import type { MappedOrder } from "@/lib/shopify/admin";
-import type { ShopifyImage } from "@/lib/shopify/types";
 import OrderStatusBar from "@/app/components/OrderStatusBar";
 import OrderPackageCard, { PartialDeliveryNotice } from "@/app/components/OrderPackageCard";
 import CancelButton from "@/app/components/CancelButton";
+import { reorderItems } from "@/lib/cart/additions";
 import { useCart } from "@/app/components/CartProvider";
 import Link from "next/link";
 import SupportTrigger from "@/app/components/SupportTrigger";
@@ -221,7 +222,7 @@ function OrderDetails({ order }: { order: MappedOrder }) {
               {order.lineItems.edges.map(({ node: item }, i) => (
                 <div key={i} className="flex items-center gap-4">
                   {item.variant?.image?.url ? (
-                    <img
+                    <Image width={64} height={64}
                       src={item.variant.image.url}
                       alt={item.variant.image.altText || item.title}
                       className="w-16 h-16 rounded-xl object-cover bg-gray-100"
@@ -285,27 +286,16 @@ function OrderDetails({ order }: { order: MappedOrder }) {
 }
 
 function ReorderButton({ order }: { order: MappedOrder }) {
-  const { addToCart } = useCart();
+  const { addBundleToCart, actions } = useCart();
   const router = useRouter();
 
-  function handleReorder() {
-    order.lineItems.edges.forEach(({ node }) => {
-      if (!node.variantId) return;
-      addToCart({
-        variantId: node.variantId,
-        productHandle: "",
-        title: node.title,
-        variantTitle: node.variant?.title || "",
-        price: node.variant?.price.amount || "0",
-        quantity: node.quantity,
-        image: (node.variant?.image as ShopifyImage) || null,
-      });
-    });
-    router.push("/cart");
+  async function handleReorder() {
+    if (await addBundleToCart(reorderItems(order), false)) router.push("/cart");
   }
 
   return (
     <button
+      disabled={actions.checking}
       onClick={handleReorder}
       className="w-full py-3 px-4 bg-orange-500 hover:bg-orange-600 text-white font-semibold 
         rounded-xl transition-all shadow-sm hover:shadow-md flex items-center justify-center gap-2"

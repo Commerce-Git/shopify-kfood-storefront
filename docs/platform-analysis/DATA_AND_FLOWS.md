@@ -78,9 +78,11 @@ A의 취소 웹훅은 `artist_orders`와 `orders`를 취소로 바꾼다. 환불
 
 Kakao 로그인 → `artist_accounts` 조회 → join → `request-review`는 새 계정을 즉시 `approved`/`is_active:true`로 저장한다. 상품은 별도로 draft → pending_approval → 운영 승인 시 todo, 반려 시 rejected 전이를 거치며 Shopify 게시 경로가 따로 있다. 상품 검수 요청은 `isSettlementComplete`로 정산 정보와 반품 주소 등을 확인한다. **계정 활성화·정산 준비·상품 승인·외부 게시**는 서로 다른 사실이다.
 
-F `lib/artists.ts`는 Shopify 상품의 작가 목록에 DB `artist_accounts`의 공개 필드를 합치며, 판매 상품이 없는 DB 작가도 목록에 추가하는 경로가 있다. A 프로필 수정은 DB/Storage 변경 후 프론트 재검증 API를 호출한다. 이름·slug·vendor·계정 ID의 관계와 비활성 작가 공개 범위는 후속 검증 대상이다. 현재 동작이 사용자 정책에 맞는지는 Q02/Q03에서 결정한다.
+F의 [작가 목록](../../lib/artist-directory.ts)은 `artist_accounts`에 등록된 공개 프로필을 기준으로 한다. 2026-12-17 결정에 따라 선택 국가에서 공개 상품이 없는 작가도 검색·프로필·팔로우가 가능하다. Shopify에만 있는 판매자의 상품은 계속 노출하고 작가 프로필과 팔로우는 제공하지 않는다. A 프로필 수정 후 프론트 재검증 API를 호출한다. 비활성 계정의 공개 범위는 이번 결정에서 변경하지 않았다.
 
 ### 8.2 장바구니·고객 계정
+
+국가별 공개 상품은 Shopify에서 읽고 상세·담기·결제 직전에 Supabase 판매 조건과 대조한다. [공통 가격 규칙](../../../blank-seoul-admin/doc/interface-contract.md#5-가격-규칙)과 [장바구니 검증 및 캐시 범위](../technical/cache-architecture.md#배송-국가와-구매-가격)를 따른다. 찜과 재주문에서 일부만 담긴 경우 구매자에게 누락한 옵션과 이유를 안내한다.
 
 장바구니는 브라우저 저장소에 보관하고 결제 시 variant ID·수량·쿠폰 코드를 Shopify `cartCreate`로 전달한다. 반환된 URL로 이동하기 전에 장바구니 복원용 백업을 저장한다. 주문·결제 완료의 기준은 브라우저 저장값이 될 수 없다. `NEXT_PUBLIC_STORE_LAUNCH_STATUS`가 live일 때 결제 동작을 실행하며 로컬 코드의 기본값은 preview다. 실제 배포 환경변수 값은 읽지 않았다.
 

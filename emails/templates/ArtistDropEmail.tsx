@@ -35,7 +35,6 @@ export const ArtistDropEmail = ({
   customerName = "Valued Collector",
   artistName = "Soyo Studio",
   artistSlug = "soyo-studio",
-  artistAvatar = "https://blank-seoul-storefront.vercel.app/assets/blank_seoul_symbol.png",
   productTitle = "Hunminjeongeum Reversible Tote Bag",
   productHandle = "hunminjeongeum-reversible-tote-bag",
   productImageUrl = "https://blank-seoul-storefront.vercel.app/assets/hanji_paper_luxury_wrapping.jpg",

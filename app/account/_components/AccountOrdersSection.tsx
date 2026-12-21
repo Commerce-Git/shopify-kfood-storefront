@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import OrderStatusNotice from "@/app/components/OrderStatusNotice";
 import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { reorderItems } from "@/lib/cart/additions";
 import { useCart } from "@/app/components/CartProvider";
 import { getOrderStep } from "@/lib/shopify/order-utils";
 import type { MappedOrder } from "@/lib/shopify/admin";
@@ -25,29 +27,10 @@ export default function AccountOrdersSection({
   onRetry,
 }: AccountOrdersSectionProps) {
   const router = useRouter();
-  const { addToCart } = useCart();
+  const { addBundleToCart, actions } = useCart();
 
-  const handleReorder = (order: MappedOrder) => {
-    order.lineItems.edges.forEach(({ node }) => {
-      if (!node.variantId) return;
-      addToCart({
-        variantId: node.variantId,
-        productHandle: "",
-        title: node.title,
-        variantTitle: node.variant?.title || "",
-        price: node.variant?.price.amount || "0",
-        quantity: node.quantity,
-        image: node.variant?.image
-          ? {
-              url: node.variant.image.url,
-              altText: node.variant.image.altText ?? null,
-              width: 500,
-              height: 500,
-            }
-          : null,
-      });
-    });
-    router.push("/cart");
+  const handleReorder = async (order: MappedOrder) => {
+    if (await addBundleToCart(reorderItems(order), false)) router.push("/cart");
   };
 
   return (
@@ -214,7 +197,7 @@ export default function AccountOrdersSection({
                         return (
                           <div key={index} className="relative flex-shrink-0 group">
                             {imageUrl ? (
-                              <img
+                              <Image width={48} height={48}
                                 src={imageUrl}
                                 alt={altText}
                                 className="w-12 h-12 rounded-xl object-cover border border-stone-200 bg-stone-50 group-hover:border-[#C77B4A] transition-all"
@@ -245,6 +228,7 @@ export default function AccountOrdersSection({
                 {showReorder && (
                   <div className="flex justify-end mt-4 pt-4 border-t border-stone-100">
                     <button
+                      disabled={actions.checking}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();

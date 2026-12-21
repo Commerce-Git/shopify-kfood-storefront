@@ -1,13 +1,16 @@
 import { updateSession } from "@/lib/supabase/middleware";
-import { activeCountries, unavailableHeaders } from '@/lib/markets/registry';
+import { countryCache } from '@/lib/markets/country-cache';
+import { loadActiveCountries, unavailableHeaders } from '@/lib/markets/registry';
 import { isProductPageVisit, marketCookie, preferenceOptions } from '@/lib/markets/selection';
 import { NextResponse, type NextRequest } from "next/server";
+
+const proxyCountries = countryCache(loadActiveCountries);
 
 export async function proxy(request: NextRequest) {
   const marketLink = request.nextUrl.pathname.match(/^\/([a-z]{2})(\/product\/[^/]+\/?$)/);
   if (!marketLink) return updateSession(request);
   const country = marketLink[1].toUpperCase();
-  const countries = await activeCountries();
+  const countries = await proxyCountries();
   if (!countries) {
     return new NextResponse(`<!doctype html><html lang="en"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -25,7 +28,9 @@ export async function proxy(request: NextRequest) {
   const destination = request.nextUrl.clone();
   destination.pathname = marketLink[2];
   request.cookies.set(marketCookie, country);
-  const response = NextResponse.rewrite(destination, { request: { headers: request.headers } });
+  const headers = new Headers(request.headers);
+  headers.set('x-bs-product-country', country);
+  const response = NextResponse.rewrite(destination, { request: { headers } });
   if (isProductPageVisit(request)) {
     response.cookies.set(marketCookie, country, preferenceOptions);
   }

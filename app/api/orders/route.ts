@@ -105,6 +105,7 @@ export async function GET() {
       // Split into clean atelier-unit packages
       const packages = splitOrderIntoVendorPackages({
         orderId: order.id,
+        directory: progress.directory,
         lineItems: updatedLineItemsEdges,
         artistStatusMap: artistStatusByOrderAndVendor[order.id] || {},
         orderFulfillmentStatus: order.fulfillmentStatus,
@@ -122,7 +123,7 @@ export async function GET() {
         deliveredAt,
         lineItems: {
           ...order.lineItems,
-          edges: updatedLineItemsEdges.map(({ node }) => ({ node })),
+          edges: updatedLineItemsEdges.map(({ node }) => ({ node: { ...node, vendor: node.vendor || "Blank Seoul" } })),
         },
         packages,
       };

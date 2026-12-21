@@ -155,7 +155,8 @@ export async function checkMarketAvailability({ check, browser, variants, output
         data: { country: 'US', ids: ids.slice(0, 2), quantities: [1, 1] },
       });
       assert.deepEqual((await response.json()).prices, [
-        {id: ids[0], maxQuantity: 0, issue: 'Sold out.'}, {id: ids[1], amount: '40', maxQuantity: 2},
+        {id: ids[0], amount: '33', reason:'SOLD_OUT', maxQuantity: 0, issue: 'Sold out.', productHandle:'qa-pouch-1'},
+        {id: ids[1], amount: '40', maxQuantity: 2, productHandle:'qa-pouch-1'},
       ]);
       setScenario('stock-error');
       await retry.click();
@@ -167,22 +168,15 @@ export async function checkMarketAvailability({ check, browser, variants, output
       await retry.click();
       await desktop.click({ trial: true });
     });
-    await check('The drawer shows the same manual quantity correction when a buyer adds to an existing line', async () => {
+    await check('Adding above the limit leaves the existing line unchanged and explains the limit', async () => {
       setScenario('limited');
       await visit('/product/qa-pouch-1?variant=101');
       await page.locator('#buy-now-button').click();
       const drawer = page.getByRole('dialog', { name:'Shopping Cart Drawer' });
-      await drawer.getByText('Only 2 available.', {exact:true}).waitFor();
-      assert.equal((await read())[0].quantity, 3);
-      const textLines = await correction.evaluate(button => {
-        const range = document.createRange();
-        range.selectNodeContents(button);
-        return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
-      });
-      assert.equal(textLines, 1, 'The correction button should keep the quantity on the same line');
-      await page.screenshot({path: path.join(output, 'limited-drawer.png')});
-      await correction.click();
+      await drawer.getByText('Your bag already contains the maximum available (2).').waitFor();
       assert.equal((await read())[0].quantity, 2);
+      assert.equal(await correction.count(), 0);
+      await page.screenshot({path: path.join(output, 'limited-drawer.png')});
       assert.equal(checkoutCount(), calls);
     });
     await check('The bag endpoint rejects malformed quantities, duplicate lines and stale destinations', async () => {
@@ -193,7 +187,7 @@ export async function checkMarketAvailability({ check, browser, variants, output
       assert.equal((await request({country: 'US', ids: [ids[0], ids[0]]})).status(), 400);
       assert.equal((await request({country: 'DE', ids: [ids[0]]})).status(), 409);
       const over = await request({country: 'US', ids: [ids[0]], quantities: [3]});
-      assert.deepEqual((await over.json()).prices, [{id: ids[0], amount: '33', maxQuantity: 2, quantityExceeded: true}]);
+      assert.deepEqual((await over.json()).prices, [{id: ids[0], amount: '33', maxQuantity: 2, quantityExceeded: true, reason:'QUANTITY_LIMIT', productHandle:'qa-pouch-1'}]);
     });
   } catch (error) {
     await page.screenshot({ path: path.join(output, 'market-failure.png'), fullPage: true });

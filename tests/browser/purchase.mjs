@@ -7,9 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { checkMarketAvailability } from './market-availability.mjs';
+import { checkPurchaseOptions } from './purchase-options.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'storefront-purchase-'));
 const stateFile = path.join(output, 'scenario');
+const callsFile = path.join(output, 'shopify-queries');
+fs.writeFileSync(callsFile, '');
 const setScenario = value => fs.writeFileSync(stateFile, value);
 setScenario('market-error');
 // Start with a cold country list on every run. Only the offline test server uses this cache.
@@ -18,7 +21,7 @@ const log = fs.openSync(path.join(output, 'server.log'), 'w');
 // All upstream reads/writes are mocked; never inherit real credentials for this test server.
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', ...(process.env.PURCHASE_TEST_WEBPACK === '1' ? ['--webpack'] : []), '-p', '3021'], {
   cwd: root, stdio: ['ignore', log, log], env: { ...process.env,
-    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live', PURCHASE_TEST_STATE: stateFile,
+    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live', PURCHASE_TEST_STATE: stateFile, PURCHASE_TEST_CALLS: callsFile,
     NEXT_PUBLIC_SITE_URL: 'http://localhost:3021',
     NEXT_PUBLIC_SUPABASE_URL: 'https://zijvqethklunvydtqmak.supabase.co',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-anon-key', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
@@ -97,7 +100,113 @@ const cart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('blank-seoul-ca
 async function goto(path){await page.goto('http://localhost:3021'+path);await page.waitForLoadState('networkidle');}
 try{
 await checkMarketAvailability({ check, browser, variants, output, setScenario, routeFixture, errors, checkoutCount: () => checkoutCalls });
+await checkPurchaseOptions({ check, browser, variants, output, setScenario, routeFixture, errors });
+await check('Artist directory keeps empty profiles and paginates works by vendor', async () => {
+  const callsBefore = fs.readFileSync(callsFile,'utf8').length;
+  await goto('/');
+  await goto('/artists');
+  assert.doesNotMatch(fs.readFileSync(callsFile,'utf8').slice(callsBefore), /ArtistDirectory|ArtistWorks|ArtistWorkCount/);
+  assert.equal(await page.getByText('QA Studio Dev',{exact:true}).count(),0);
+  assert.equal(await page.getByText(/Studio Works/).count(),0);
+  const search = page.getByPlaceholder('Search artist by studio name...');
+  await search.fill('Empty Maker');
+  await page.getByRole('link', {name:'Empty Maker'}).first().click();
+  await page.getByText('No works to show for your shipping destination.').waitFor();
+  await page.getByRole('button', {name:/Follow Empty Maker/}).waitFor();
+  await page.getByRole('heading',{name:'Studio Works',exact:true}).waitFor();
+  await goto('/artists/qa-studio');
+  await page.getByRole('heading',{name:'Studio Works (65)',exact:true}).waitFor();
+  assert.equal(await page.getByText('Other Studio Item',{exact:true}).count(),0);
+  await page.getByText('Review Pouch 48', {exact:true}).first().waitFor();
+  assert.equal(await page.getByText('Review Pouch 49', {exact:true}).count(),0);
+  await page.getByRole('link',{name:/Next products/}).click();
+  await page.getByText('Review Pouch 65', {exact:true}).first().waitFor();
+  assert.equal(await page.getByText('Review Pouch 48',{exact:true}).count(),0);
+  await page.getByRole('heading',{name:'Studio Works (65)',exact:true}).waitFor();
+  const wishlist = await context.request.get('http://localhost:3021/api/wishlist-products?artistSlugs=empty-maker,qa-studio,qa-studio-dev');
+  assert.equal(wishlist.status(),200);
+  const {studioWorks,studioProfiles} = await wishlist.json();
+  assert.deepEqual(Object.keys(studioProfiles).sort(),['empty-maker','qa-studio']);
+  assert.equal(studioWorks['qa-studio-dev'],undefined);
+  assert.deepEqual(studioWorks['empty-maker'],[]);
+  assert.deepEqual(studioWorks['qa-studio'].map(p=>p.handle),['qa-pouch-1','qa-pouch-2','qa-pouch-3']);
+});
+await check('Studio totals track destination changes, and count failures leave the works usable',async()=>{
+  try {
+    for (const [country,expected] of [['NL','Studio Works (1)'],['DE','Studio Works (64)'],['SE','Studio Works']]) {
+      await context.addCookies([{name:'bs-market',value:country,domain:'localhost',path:'/'}]);
+      await page.setViewportSize({width:country==='NL'?390:1440,height:900});
+      const start = fs.readFileSync(callsFile,'utf8').length;
+      await goto('/artists/qa-studio');
+      await page.getByRole('heading',{name:expected,exact:true}).waitFor();
+      await page.getByText('Review Pouch 1',{exact:true}).first().waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.screenshot({path:path.join(output,'artist-'+country+'.png')});
+      if (country==='NL') {
+        const operations = fs.readFileSync(callsFile,'utf8').slice(start).trim().split('\n');
+        assert.deepEqual(operations.filter(q=>q.startsWith('Artist')),['ArtistWorks']);
+      }
+    }
+  } finally {
+    await context.clearCookies({name:'bs-market'});
+    await page.setViewportSize({width:1280,height:720});
+  }
+});
+await check('Unregistered sellers keep their home, collection and search listings', async () => {
+  const start = fs.readFileSync(callsFile, 'utf8').length;
+  await context.addCookies([{name:'bs-market',value:'NL',domain:'localhost',path:'/'}]);
+  try {
+    for (const path of ['/', '/collections', '/collections/bags-pouches', '/search?q=Other%20Studio']) {
+      await goto(path);
+      await page.locator('a[href="/nl/product/qa-other"]').first().waitFor({state:'attached'});
+      assert.equal(await page.locator('a[href*="/artists/qa-studio-dev"]').count(), 0);
+    }
+    assert.doesNotMatch(fs.readFileSync(callsFile, 'utf8').slice(start), /product_market_prices|BagPrices/);
+  } finally {
+    await context.clearCookies({name:'bs-market'});
+  }
+});
+await check('An unregistered seller keeps a product, without a public profile or follow action',async()=>{
+  await goto('/product/qa-other');
+  await page.getByRole('heading',{name:'Other Studio Item'}).first().waitFor();
+  await page.getByRole('region',{name:'Product support'}).getByRole('button',{name:'Ask customer support about this item'}).waitFor();
+  await page.getByRole('button',{name:/Item Details & Story/}).click();
+  await page.getByText('QA Studio Dev',{exact:true}).first().waitFor();
+  assert.equal(await page.locator('a[href*="/artists/qa-studio-dev"]').count(),0);
+  assert.equal(await page.getByRole('button',{name:/Follow QA Studio Dev/}).count(),0);
+  const base = 'http://localhost:3021';
+  const profile = await context.request.get(base+'/artists/qa-studio-dev');
+  assert.ok(profile.status()===404 || (await profile.text()).includes('noindex'));
+  const follow = await context.request.post(base+'/api/artists/follow',{data:{
+    artistSlug:'qa-studio-dev',action:'follow',email:'fixture@example.invalid',
+  }});
+  assert.equal(follow.status(),404);
+  const saved = await context.request.get(base+'/api/wishlist-products?items=qa-other');
+  assert.equal((await saved.json()).products[0].artistSlug,null);
+  const cart = await context.request.get(base+'/api/cart-companions?handles=qa-other',{headers:{cookie:'bs-market=NL'}});
+  assert.deepEqual((await cart.json()).artistsToFollow,[]);
+  await page.evaluate(()=>localStorage.setItem('blank_seoul_followed_artists',JSON.stringify(['qa-studio','qa-studio-dev','empty-maker'])));
+  const start = fs.readFileSync(callsFile, 'utf8').length;
+  await goto('/wishlist');
+  await page.getByRole('button', {name:/Followed Studios\s*2/}).waitFor();
+  assert.doesNotMatch(fs.readFileSync(callsFile,'utf8').slice(start), /FollowedArtistWorks|ArtistWorkCount/);
+  await page.getByRole('button', {name:/Followed Studios/}).click();
+  await page.locator('a[href$="/product/qa-pouch-1"]').first().waitFor();
+  await page.getByRole('link',{name:'Visit QA Studio profile'}).waitFor();
+  await page.getByRole('link',{name:'Visit Empty Maker profile'}).waitFor();
+  assert.equal(await page.locator('a[href*="/artists/qa-studio-dev"]').count(),0);
+  await page.evaluate(()=>localStorage.removeItem('blank_seoul_followed_artists'));
+});
+await check('An artist lookup failure shows a retry action and preserves the profile', async () => {
+  await goto('/artists/qa-studio?after=test-outage');
+  await page.getByRole('button',{name:'Try again',exact:true}).waitFor();
+  await page.getByRole('button',{name:/Follow QA Studio/}).waitFor();
+  assert.equal(await page.getByText(/No works to show/).count(),0);
+  await page.getByRole('link',{name:'First page',exact:true}).click();
+  await page.getByText('Review Pouch 1', {exact:true}).first().waitFor();
+});
 await check('Bag API requires stock and a confirmed variant price in the selected market', async () => {
+  setScenario('mixed');
   // APIRequestContext reaches the real Next route without the page's cart-prices mock.
   const ids = variants.map(v => v.id);
   for (const country of ['US','DE','NL','SE']) {
@@ -108,11 +217,12 @@ await check('Bag API requires stock and a confirmed variant price in the selecte
     assert.match(response.headers()['cache-control'], /no-store/);
     assert.deepEqual(await response.json(), { country, prices: [
       { id: ids[0], amount: country === 'DE' ? '43' : '33', maxQuantity: 5 },
-      { id: ids[1], issue: 'Price is being confirmed for this destination.' },
-      { id: ids[2], issue: 'Price is being confirmed for this destination.' },
-      { id: ids[3], issue: 'Unavailable for this destination.', maxQuantity: 0 },
-    ] });
+      { id: ids[1], reason:'PRICE_PENDING', issue: 'Price is being confirmed for this destination.' },
+      { id: ids[2], reason:'PRICE_PENDING', issue: 'Price is being confirmed for this destination.' },
+      { id: ids[3], reason:'SOLD_OUT', amount:country === 'DE' ? '54' : '44', issue: 'Sold out.', maxQuantity: 0 },
+    ].map(quote => ({...quote, productHandle:'qa-pouch-1'})) });
   }
+  setScenario('');
 });
 await check('Artist product links use public catalog handles and distinguish missing products from outages', async () => {
   const base = 'http://localhost:3021/product/by-id/';
@@ -365,7 +475,29 @@ await check('Header product suggestions support mobile, desktop, keyboard and fu
 await check('Unavailable option combination never adds first variant',async()=>{await goto('/product/qa-pouch-1');await page.getByRole('button',{name:'M',exact:true}).click();await page.getByRole('button',{name:'Red',exact:true}).click();await page.getByText('This option combination is unavailable.',{exact:false}).waitFor();assert.equal(await page.locator('#buy-now-button').count(),0);});
 await check('Available option add respects stock and stores selected price',async()=>{await page.getByRole('button',{name:'S',exact:true}).click();const add=page.locator('#buy-now-button');await add.waitFor();await page.waitForFunction(()=>!document.querySelector('#buy-now-button').disabled);await add.click();await page.getByRole('dialog').waitFor();assert.equal((await cart())[0].variantId,variants[2].id);assert.equal((await cart())[0].price,'42');assert.equal((await cart())[0].quantity,1);await page.keyboard.press('Escape');});
 await check('Sold-out variant cannot be added',async()=>{await page.getByRole('button',{name:'Green',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#buy-now-button')?.textContent.includes('Sold Out'));assert.equal(await page.locator('#buy-now-button').isDisabled(),true);});
-await check('Cart option change, quantity, and page reload',async()=>{await goto('/cart');assert.equal(await mobileNav.count(),0);const select=page.getByLabel('Change variant option');await select.waitFor();await select.selectOption(variants[0].id);await page.getByRole('button',{name:'Increase quantity',exact:true}).click();assert.equal((await cart())[0].quantity,2);await select.selectOption(variants[2].id);assert.equal((await cart())[0].quantity,1);assert.equal(await page.getByRole('button',{name:'Increase quantity',exact:true}).isDisabled(),true);await page.reload();await page.getByRole('heading',{name:'Your bag',exact:true}).waitFor();assert.equal((await cart())[0].price,'42.00');});
+await check('Changing options preserves quantity until the buyer reduces it, including after a reload',async()=>{
+  await goto('/cart');
+  assert.equal(await mobileNav.count(),0);
+  const select=page.getByLabel('Change variant option');
+  await select.waitFor();
+  await select.selectOption(variants[0].id);
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem('blank-seoul-cart'))[0].variantId === id,variants[0].id);
+  const increase=page.getByRole('button',{name:'Increase quantity',exact:true});
+  await increase.click();
+  assert.equal((await cart())[0].quantity,2);
+  await select.selectOption(variants[2].id);
+  await page.getByText('Your original option was kept.').waitFor();
+  assert.equal((await cart())[0].quantity,2);
+  assert.equal((await cart())[0].variantId, variants[0].id);
+  await page.getByRole('button',{name:'Decrease quantity',exact:true}).click();
+  await select.selectOption(variants[2].id);
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem('blank-seoul-cart'))[0].variantId === id,variants[2].id);
+  assert.equal((await cart())[0].quantity,1);
+  assert.equal(await increase.isDisabled(),true);
+  await page.reload();
+  await page.getByRole('heading',{name:'Your bag',exact:true}).waitFor();
+  assert.equal(Number((await cart())[0].price),42);
+});
 await check('Cart fits phone, tablet and desktop widths with one checkout action on phones', async () => {
   for (const width of [320, 390, 430, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -476,6 +608,7 @@ await check('An unavailable checkout quote keeps the line and prevents checkout'
  await button.click();
  await page.getByText(quoteIssue,{exact:true}).first().waitFor();
  assert.equal(await button.isDisabled(), true);
+ assert.equal(await page.getByRole('main').getByText(/^\$\d+/).count(), 0);
  assert.equal((await cart()).length, 1);
  assert.equal(checkoutCalls, calls);
  quoteIssue = null;
@@ -492,6 +625,22 @@ await check('A checkout price change updates the same line and requires another 
  await page.getByText('Price updated from $29.00 to $32.00.',{exact:true}).first().waitFor();
  assert.equal(checkoutCalls, calls);
  assert.deepEqual((await cart())[0], {...before, price:'32.00'});
+});
+await check('An edit after cart creation starts prevents a stale redirect and preserves the newer bag', async () => {
+  checkoutMode = 'success';
+  const before = await cart();
+  const updated = [{ ...before[0], quantity: before[0].quantity === 1 ? 2 : 1 }];
+  const create = page.waitForRequest(r => r.url().includes('graphql.json') && r.postData()?.includes('CartCreate'));
+  await page.getByRole('button', { name: 'Checkout →', exact: true }).click();
+  await create;
+  await page.evaluate(value => {
+    localStorage.setItem('blank-seoul-cart', JSON.stringify(value));
+    window.dispatchEvent(new Event('storage'));
+  }, updated);
+  await page.getByRole('alert').filter({ hasText: 'Your bag changed' }).first().waitFor();
+  assert.deepEqual(await cart(), updated);
+  assert.equal(await page.evaluate(() => localStorage.getItem('blank-seoul-checkout-backup')), null);
+  assert.equal(new URL(page.url()).pathname, '/cart');
 });
 await check('Accepted checkout redirects and back navigation restores bag',async()=>{checkoutMode='success';await page.getByRole('button',{name:'Checkout →',exact:true}).click();await page.waitForURL('https://checkout.example.com/c/qa');await page.goBack();await page.getByRole('button',{name:'Restore My Cart'}).click();await page.getByRole('heading',{name:'Your bag',exact:true}).waitFor();assert.equal((await cart()).length,1);});
 await check('Removing last item returns accessible empty state',async()=>{await page.getByRole('button',{name:'Remove item',exact:true}).click();assert.equal((await cart()).length,0);await page.getByRole('heading',{name:'Your Blank Seoul Box is Waiting!'}).waitFor();});

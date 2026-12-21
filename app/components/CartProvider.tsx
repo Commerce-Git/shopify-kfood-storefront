@@ -1,10 +1,12 @@
 "use client";
 
+import { useCartActions } from "./useCartActions";
 import { useBagPrices } from "./useBagPrices";
 import { useMarket } from "./MarketProvider";
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { useStoredValue, notifyStorageChanged } from "@/lib/hooks/useStoredValue";
-import { parseCart, mergeCartItems, changeCartVariant, boundedQuantity } from "@/lib/cart/items";
+import { parseCart, mergeCartItems, boundedQuantity, sameCartSelection } from "@/lib/cart/items";
+import { CartChangedError } from "@/lib/cart/checkout";
 import type { CartItem } from "@/lib/shopify/types";
 
 export interface CheckoutBackup {
@@ -17,23 +19,14 @@ interface CartContextType {
   items: CartItem[];
   itemCount: number;
   subtotal: number;
-  addToCart: (item: CartItem) => void;
-  addBundleToCart: (items: CartItem[]) => void;
+  actions: ReturnType<typeof useCartActions>;
+  addToCart: ReturnType<typeof useCartActions>["addToCart"];
+  addBundleToCart: ReturnType<typeof useCartActions>["addBundleToCart"];
   removeFromCart: (variantId: string) => void;
   updateQuantity: (variantId: string, quantity: number) => void;
-  updateItemVariant: (
-    oldVariantId: string,
-    newVariant: {
-      variantId: string;
-      variantTitle: string;
-      price: string;
-      image?: CartItem["image"];
-      stockLimit?: number | null;
-    }
-  ) => void;
   clearCart: () => void;
   checkoutAndBackup: (variantIds: string[]) => void;
-  backupToStorageOnly: (variantIds: string[]) => void;
+  backupToStorageOnly: (expected: CartItem[]) => void;
   restoreFromBackup: () => void;
   dismissBackup: () => void;
   getCheckoutBackup: () => CheckoutBackup | null;
@@ -69,6 +62,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const { country } = useMarket();
   const pricing = useBagPrices(country, items, isCartOpen, loadCart, saveCart);
 
+  const actions = useCartActions(country, loadCart, saveCart, setIsCartOpen, pricing.adopt);
+
   // Clean expired backups; cart hydration is handled by the external store.
   useEffect(() => {
     // Auto-clean expired backup
@@ -86,15 +81,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       notifyStorageChanged();
     }
   }, []);
-
-  const addToCart = useCallback((newItem: CartItem) => {
-    setItems(prev => mergeCartItems(prev, [newItem]));
-  }, [setItems]);
-
-  const addBundleToCart = useCallback((bundleItems: CartItem[]) => {
-    setItems(prev => mergeCartItems(prev, bundleItems));
-    setIsCartOpen(true);
-  }, [setItems]);
 
   const removeFromCart = useCallback((variantId: string) => {
     setItems((prev) => prev.filter((item) => item.variantId !== variantId));
@@ -118,22 +104,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       })
     );
   }, [setItems]);
-
-  const updateItemVariant = useCallback(
-    (
-      oldVariantId: string,
-      newVariant: {
-        variantId: string;
-        variantTitle: string;
-        price: string;
-        image?: CartItem["image"];
-        stockLimit?: number | null;
-      }
-    ) => {
-      setItems(prev => changeCartVariant(prev, oldVariantId, newVariant));
-    },
-    [setItems]
-  );
 
   const clearCart = useCallback(() => setItems([]), [setItems]);
 
@@ -166,7 +136,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const backup: CheckoutBackup = JSON.parse(raw);
 
       if (!Number.isFinite(Date.parse(backup.timestamp)) || Date.now() - Date.parse(backup.timestamp) > BACKUP_EXPIRY_MS) return;
-      setItems(prev => mergeCartItems(prev, parseCart(JSON.stringify(backup.items))));
+      // A saved limit is not a reason to silently discard units on restore.
+      const restored = parseCart(JSON.stringify(backup.items)).map(item => ({ ...item, stockLimit: null }));
+      setItems(prev => mergeCartItems(prev, restored));
 
       localStorage.removeItem(BACKUP_STORAGE_KEY);
       notifyStorageChanged();
@@ -201,25 +173,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Backup to localStorage only (no React state change) — for redirect scenarios
-  const backupToStorageOnly = useCallback((variantIds: string[]) => {
-    if (typeof window === "undefined") return;
+  // Shopify may finish after another tab edits the bag. Never remove that newer selection.
+  const backupToStorageOnly = useCallback((expected: CartItem[]) => {
+    const currentCart = loadCart();
+    if (!sameCartSelection(currentCart, expected)) {
+      throw new CartChangedError('Your bag changed. Review it before checking out.');
+    }
     try {
-      const currentCart = loadCart();
-      const backupItems = currentCart.filter((item) => variantIds.includes(item.variantId));
-      const remaining = currentCart.filter((item) => !variantIds.includes(item.variantId));
-
-      if (backupItems.length > 0) {
-        const backup: CheckoutBackup = {
-          timestamp: new Date().toISOString(),
-          items: backupItems,
-        };
-        localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backup));
-        notifyStorageChanged();
-      }
-
-      // Update localStorage directly (no React re-render)
-      saveCart(remaining);
+      const backup: CheckoutBackup = { timestamp: new Date().toISOString(), items: currentCart };
+      localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backup));
+      saveCart([]);
     } catch {
       // Silently fail — redirect will proceed regardless
     }
@@ -237,11 +200,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         items,
         itemCount, pricing,
         subtotal,
-        addToCart,
-        addBundleToCart,
+        actions,
+        addToCart: actions.addToCart,
+        addBundleToCart: actions.addBundleToCart,
         removeFromCart,
         updateQuantity,
-        updateItemVariant,
         clearCart,
         checkoutAndBackup,
         backupToStorageOnly,

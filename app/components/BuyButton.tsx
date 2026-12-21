@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useCart } from "@/app/components/CartProvider";
-import { useAuth } from "@/app/components/AuthProvider";
 import { useCancellationHours } from "@/lib/orders/useCancellationHours";
 import { isStoreLive } from "@/lib/constants";
 
@@ -19,14 +18,13 @@ interface BuyButtonProps {
   disabled?: boolean;
   variantTitle?: string;
   image?: { url: string; altText?: string | null } | null;
-  stockLimit?: number | null;
 }
 
 export default function BuyButton({
   variantId,
   productTitle = "Blank Seoul",
   productHandle = "artisan-product",
-  price = "45.00",
+  price,
   label = "Add to Cart",
   className = "",
   size = "md",
@@ -35,13 +33,11 @@ export default function BuyButton({
   disabled = false,
   variantTitle = "",
   image = null,
-  stockLimit = null,
 }: BuyButtonProps) {
   const hours = useCancellationHours(showSecureBadge && isStoreLive());
   const [loading, setLoading] = useState(false);
   const [isAdded, setIsAdded] = useState(false);
-  const { addToCart, setIsCartOpen } = useCart();
-  const { user } = useAuth();
+  const { addToCart, actions } = useCart();
 
   const sizeClasses = {
     sm: "px-5 py-2.5 text-sm",
@@ -49,10 +45,11 @@ export default function BuyButton({
     lg: "px-10 py-4 text-lg",
   };
 
-  function handleAddToCart() {
+  async function handleAddToCart() {
+    if (!price || disabled || loading) return;
     setLoading(true);
 
-    addToCart({
+    const added = await addToCart({
       variantId,
       productHandle,
       title: productTitle,
@@ -60,12 +57,11 @@ export default function BuyButton({
       price,
       quantity,
       image: image ? { ...image, altText: image.altText ?? null, width: 0, height: 0 } : null,
-      stockLimit,
     });
 
     setLoading(false);
+    if (!added) return;
     setIsAdded(true);
-    setIsCartOpen(true);
 
     // Reset button checkmark feedback after 1.8 seconds
     setTimeout(() => {
@@ -77,7 +73,7 @@ export default function BuyButton({
     <div className="flex flex-col items-center gap-2">
       <button
         onClick={handleAddToCart}
-        disabled={loading || disabled || isAdded}
+        disabled={loading || actions.checking || disabled || !price || isAdded}
         className={`
           ${isAdded 
             ? "bg-emerald-600 hover:bg-emerald-600 border-emerald-600 text-white cursor-default" 

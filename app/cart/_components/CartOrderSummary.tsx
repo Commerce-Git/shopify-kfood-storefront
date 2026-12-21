@@ -33,9 +33,10 @@ export default function CartOrderSummary({
   onCheckout,
 }: CartOrderSummaryProps) {
   const hours = useCancellationHours(isStoreLive());
+  const displayedTotal = blocked ? '—' : '$' + finalTotal.toFixed(2);
   const router = useRouter();
   const { isRegistered: waitlistRegistered, isSuccess: waitlistSuccess } =
-    useLaunchWaitlist();
+    useLaunchWaitlist(!isStoreLive());
   const isSubscribedState = waitlistRegistered || waitlistSuccess;
 
   const handleMobileWaitlistClick = () => {
@@ -69,7 +70,7 @@ export default function CartOrderSummary({
             <div className="flex justify-between">
               <span>Subtotal</span>
               <span className="font-bold text-[#18181B]">
-                ${subtotal.toFixed(2)}
+                {blocked ? '—' : '$' + subtotal.toFixed(2)}
               </span>
             </div>
 
@@ -80,7 +81,7 @@ export default function CartOrderSummary({
               </span>
             </div>
 
-            {discountAmount > 0 && (
+            {!blocked && discountAmount > 0 && (
               <div className="flex justify-between text-[#2E7D32]">
                 <span className="font-medium inline-flex items-center gap-1.5">
                   <svg className="w-3.5 h-3.5 text-[#2E7D32]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -108,7 +109,7 @@ export default function CartOrderSummary({
               </p>
             </div>
             <div className="text-right">
-              {discountAmount > 0 && (
+              {!blocked && discountAmount > 0 && (
                 <span className="text-xs text-[#71717A] line-through mr-2">
                   ${subtotal.toFixed(2)}
                 </span>
@@ -117,7 +118,7 @@ export default function CartOrderSummary({
                 className="text-2xl font-black text-[#18181B]"
                 style={{ fontFamily: "var(--font-heading)" }}
               >
-                ${finalTotal.toFixed(2)}
+                {displayedTotal}
               </span>
             </div>
           </div>
@@ -257,7 +258,7 @@ export default function CartOrderSummary({
               className="text-lg font-black text-[#18181B]"
               style={{ fontFamily: "var(--font-heading)" }}
             >
-              ${finalTotal.toFixed(2)}
+              {displayedTotal}
             </p>
           </div>
           {!isStoreLive() ? (

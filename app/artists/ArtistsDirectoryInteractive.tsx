@@ -3,19 +3,18 @@
 import { useState, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import type { ArtistWithProducts } from "@/lib/artists";
+import type { StudioProfile } from "@/lib/artists";
 
 export default function ArtistsDirectoryInteractive({
   artists,
 }: {
-  artists: ArtistWithProducts[];
+  artists: StudioProfile[];
 }) {
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredArtists = useMemo(() => {
-    return artists.filter((item) => {
+    return artists.filter((prof) => {
       const q = searchQuery.toLowerCase().trim();
-      const prof = item.profile;
       if (!q) return true;
       return (
         prof.name.toLowerCase().includes(q) ||
@@ -86,10 +85,11 @@ export default function ArtistsDirectoryInteractive({
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 sm:gap-8 max-w-6xl mx-auto">
-          {filteredArtists.map(({ profile, worksCount }) => (
+          {filteredArtists.map((profile) => (
             <Link
               key={profile.slug}
               href={`/artists/${profile.slug}`}
+              prefetch={false}
               className="group flex flex-col items-center text-center p-4 rounded-2xl hover:bg-white hover:shadow-lg transition-all duration-300 border border-transparent hover:border-[#E8DFC8]"
             >
               {/* Circular Profile Avatar */}
@@ -113,11 +113,6 @@ export default function ArtistsDirectoryInteractive({
                 >
                   {profile.name || profile.nameEn}
                 </h3>
-                {worksCount > 0 && (
-                  <span className="inline-block mt-1 text-[10px] font-bold text-[#C25E38] bg-[#FBF9F5] px-2.5 py-0.5 rounded-full border border-[#E8DFC8]">
-                    {worksCount} {worksCount === 1 ? "Work" : "Works"}
-                  </span>
-                )}
               </div>
             </Link>
           ))}

@@ -8,7 +8,7 @@ import { useMarket } from "@/app/components/MarketProvider";
 
 interface UseCartUpsellsProps {
   items: CartItem[];
-  addToCart: (item: CartItem) => void;
+  addToCart: (item: CartItem, open: boolean) => Promise<boolean>;
 }
 
 // Module-level in-memory cache to prevent redundant fetches when quantity changes
@@ -63,10 +63,8 @@ export function useCartUpsells({ items, addToCart }: UseCartUpsellsProps) {
     };
   }, [handlesKey, cacheKey]);
 
-  const handleAddUpsell = (upsell: CompanionProduct) => {
-    setAddedUpsellId(upsell.variantId);
-
-    addToCart({
+  const handleAddUpsell = async (upsell: CompanionProduct) => {
+    const added = await addToCart({
       variantId: upsell.variantId,
       productHandle: upsell.productHandle,
       title: upsell.title,
@@ -74,7 +72,9 @@ export function useCartUpsells({ items, addToCart }: UseCartUpsellsProps) {
       price: upsell.price,
       quantity: 1,
       image: upsell.image,
-    });
+    }, false);
+    if (!added) return;
+    setAddedUpsellId(upsell.variantId);
 
     setTimeout(() => {
       setAddedUpsellId(null);

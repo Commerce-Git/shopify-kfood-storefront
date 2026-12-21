@@ -96,62 +96,71 @@ export default function OrderPackageCard({
       {/* Studio / Package Header */}
       <div className={`flex flex-wrap items-center justify-between gap-3 pb-4 border-b ${isDark ? "border-white/10" : "border-gray-100"}`}>
         <div className="flex items-center gap-2.5">
-          {/* Circular Artist Profile Avatar */}
-          <Link
-            href={`/artists/${pkg.vendorSlug}`}
-            className="relative flex-shrink-0 group/avatar block"
-            title={`View ${cleanVendorName} Profile`}
-          >
-            <div
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 transition-all duration-300 flex items-center justify-center p-0.5 ${
-                isDark
-                  ? "border-white/20 bg-white/5 group-hover/avatar:border-[#C77B4A] group-hover/avatar:ring-2 group-hover/avatar:ring-[#C77B4A]/30"
-                  : "border-stone-200 bg-white group-hover/avatar:border-[#C77B4A] group-hover/avatar:ring-2 group-hover/avatar:ring-[#C77B4A]/20 shadow-xs"
-              }`}
-            >
-              <div className="relative w-full h-full rounded-full overflow-hidden bg-stone-100 flex items-center justify-center">
-                {avatarUrl ? (
-                  <Image unoptimized width={36} height={36}
-                    src={avatarUrl}
-                    alt={cleanVendorName}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover/avatar:scale-110"
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (!target.src.includes("blank_seoul_symbol")) {
-                        target.src = "/assets/blank_seoul_symbol.png";
-                      }
-                    }}
-                  />
-                ) : (
-                  <span className={`text-xs font-bold uppercase ${isDark ? "text-white/80" : "text-[#C77B4A]"}`}>
-                    {cleanVendorName.charAt(0)}
-                  </span>
-                )}
-              </div>
-            </div>
-          </Link>
+          {pkg.profileSlug ? (
+            <>
+              {/* Circular Artist Profile Avatar */}
+              <Link
+                prefetch={false}
+                href={`/artists/${pkg.profileSlug}`}
+                className="relative flex-shrink-0 group/avatar block"
+                title={`View ${cleanVendorName} Profile`}
+              >
+                <div
+                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 transition-all duration-300 flex items-center justify-center p-0.5 ${
+                    isDark
+                      ? "border-white/20 bg-white/5 group-hover/avatar:border-[#C77B4A] group-hover/avatar:ring-2 group-hover/avatar:ring-[#C77B4A]/30"
+                      : "border-stone-200 bg-white group-hover/avatar:border-[#C77B4A] group-hover/avatar:ring-2 group-hover/avatar:ring-[#C77B4A]/20 shadow-xs"
+                  }`}
+                >
+                  <div className="relative w-full h-full rounded-full overflow-hidden bg-stone-100 flex items-center justify-center">
+                    {avatarUrl ? (
+                      <Image unoptimized width={36} height={36}
+                        src={avatarUrl}
+                        alt={cleanVendorName}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover/avatar:scale-110"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (!target.src.includes("blank_seoul_symbol")) {
+                            target.src = "/assets/blank_seoul_symbol.png";
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span className={`text-xs font-bold uppercase ${isDark ? "text-white/80" : "text-[#C77B4A]"}`}>
+                        {cleanVendorName.charAt(0)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </Link>
 
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/artists/${pkg.vendorSlug}`}
-              className={`font-bold text-base hover:underline transition-colors ${
-                isDark ? "text-white hover:text-[#C77B4A]" : "text-gray-900 hover:text-orange-600"
-              }`}
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              {cleanVendorName}
-            </Link>
-            <Link
-              href={`/artists/${pkg.vendorSlug}`}
-              className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full transition-colors ${
-                isDark
-                  ? "bg-white/10 text-white/70 hover:bg-white/20 border border-white/10"
-                  : "bg-stone-100 text-stone-600 hover:bg-stone-200 border border-stone-200"
-              }`}
-            >
-              Profile ↗
-            </Link>
-          </div>
+              <div className="flex items-center gap-2">
+                <Link
+                  prefetch={false}
+                  href={`/artists/${pkg.profileSlug}`}
+                  className={`font-bold text-base hover:underline transition-colors ${
+                    isDark ? "text-white hover:text-[#C77B4A]" : "text-gray-900 hover:text-orange-600"
+                  }`}
+                  style={{ fontFamily: "var(--font-heading)" }}
+                >
+                  {cleanVendorName}
+                </Link>
+                <Link
+                  prefetch={false}
+                  href={`/artists/${pkg.profileSlug}`}
+                  className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full transition-colors ${
+                    isDark
+                      ? "bg-white/10 text-white/70 hover:bg-white/20 border border-white/10"
+                      : "bg-stone-100 text-stone-600 hover:bg-stone-200 border border-stone-200"
+                  }`}
+                >
+                  Profile ↗
+                </Link>
+              </div>
+            </>
+          ) : (
+            <span className="font-bold text-base">{cleanVendorName}</span>
+          )}
         </div>
 
         {/* Multi-package badge — only shown when order has >1 packages */}

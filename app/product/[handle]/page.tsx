@@ -8,9 +8,11 @@ import { cache, Suspense } from "react";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import ProductInteractive from "@/app/components/ProductInteractive";
+import { artistDirectory } from "@/lib/artist-directory";
 import Reviews from "@/app/components/Reviews";
 import { unstable_cache } from "next/cache";
 import { getProductByHandle } from "@/lib/shopify/api";
+import { productWithQuotes } from "@/lib/cart/sale-rows";
 import { productSchema } from "@/lib/shopify/productSchema";
 
 // Purchase prices must not be served from an older ISR page or Shopify Data Cache.
@@ -97,13 +99,13 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
   const market = await requestMarket();
   if (!market) return <MarketUnavailable />;
   const { country } = market;
-  const product = await getRequestProduct(decodedHandle, country);
-
-  if (!product) {
-    notFound();
-  }
-
-  const { jsonLd, firstVariant } = productSchema(product, country, siteOrigin, (await searchParams)?.variant);
+  const [detail, directory, query] = await Promise.all([
+    productWithQuotes(decodedHandle, country, getRequestProduct(decodedHandle, country)),
+    artistDirectory(), searchParams,
+  ]);
+  if (!detail) notFound();
+  const { product, quotes } = detail;
+  const { jsonLd, firstVariant } = productSchema(product, country, siteOrigin, quotes, query?.variant);
 
   return (
     <div className="flex-1 bg-[#FBF9F5]">
@@ -124,7 +126,8 @@ export default async function ProductPage({ params, searchParams }: PageProps) {
 
       {/* Product Section */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pb-16">
-        <ProductInteractive initialVariant={firstVariant?.id} product={product} />
+        <ProductInteractive key={product.id} initialVariant={firstVariant?.id} product={product} quotes={quotes}
+          artistProfile={directory?.byVendor.get(product.vendor?.trim())?.profile} />
       </section>
 
       <Suspense fallback={null}>

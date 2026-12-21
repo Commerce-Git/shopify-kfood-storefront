@@ -10,5 +10,6 @@ type Props = Omit<ComponentProps<typeof Link>, 'href'> & { handle: string };
 /** Keep the displayed market price and the destination together, including shared links. */
 export default function ProductLink({ handle, ...props }: Props) {
   const { country } = useMarket();
-  return <Link {...props} href={countryProductPath(country, handle)} />;
+  // Product pages fetch live prices. A visible shelf should not fetch every detail page.
+  return <Link prefetch={false} {...props} href={countryProductPath(country, handle)} />;
 }

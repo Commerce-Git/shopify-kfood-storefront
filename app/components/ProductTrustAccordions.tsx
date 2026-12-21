@@ -3,11 +3,11 @@
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { ShopifyProduct } from "@/lib/shopify/types";
-import { getArtistSlug, getArtistBySlug } from "@/lib/artists";
 import { getCategoryCareStandards, type CareBadgeVariant } from "@/lib/config/categoryMaster";
 
 interface ProductTrustAccordionsProps {
   product: ShopifyProduct;
+  artistSlug?: string;
   className?: string;
 }
 
@@ -91,6 +91,7 @@ function extractMaterials(tags: string[] = []): string[] {
 
 export default function ProductTrustAccordions({
   product,
+  artistSlug,
   className = "",
 }: ProductTrustAccordionsProps) {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -121,8 +122,7 @@ export default function ProductTrustAccordions({
   }, [isCareHash]);
 
   const careData = getCategoryCareStandards(product);
-  const artistProfile = product.vendor ? getArtistBySlug(getArtistSlug(product.vendor), product.vendor) : null;
-  const artistDisplayName = product.vendor?.trim() || artistProfile?.name || "Blank Seoul";
+  const artistDisplayName = product.vendor?.trim() || "Blank Seoul";
   const materials = extractMaterials(product.tags);
 
   return (
@@ -172,9 +172,10 @@ export default function ProductTrustAccordions({
                 </div>
               </div>
 
-              {product.vendor ? (
+              {artistSlug ? (
                 <Link
-                  href={`/artists/${getArtistSlug(product.vendor)}`}
+                  href={`/artists/${artistSlug}`}
+                  prefetch={false}
                   className="p-2.5 rounded-xl bg-white/80 border border-[#E8DFC8]/60 flex items-center gap-2 hover:border-[#C25E38]/60 transition-colors group/studio shadow-2xs"
                 >
                   <span className="text-sm shrink-0">🏛️</span>
@@ -190,7 +191,7 @@ export default function ProductTrustAccordions({
                   <span className="text-sm shrink-0">🏛️</span>
                   <div>
                     <span className="text-[10px] text-[#71717A] font-medium block uppercase tracking-wider">Studio</span>
-                    <span className="text-xs font-bold text-[#18181B]">Blank Seoul</span>
+                    <span className="text-xs font-bold text-[#18181B]">{artistDisplayName}</span>
                   </div>
                 </div>
               )}

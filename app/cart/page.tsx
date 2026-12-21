@@ -6,11 +6,11 @@ import { useStoredValue } from "@/lib/hooks/useStoredValue";
 import { useCart } from "@/app/components/CartProvider";
 import { useAuth } from "@/app/components/AuthProvider";
 import { getProductByHandle } from "@/lib/shopify/api";
-import { stockLimitForVariant } from "@/lib/cart/items";
 import type { CartItem } from "@/lib/shopify/types";
 import type { AvailableCoupon } from "@/lib/types/coupon";
 import { useCartCheckout } from "./_hooks/useCartCheckout";
 import { useCartUpsells } from "./_hooks/useCartUpsells";
+import BagAdditionNotice from "../components/BagAdditionNotice";
 import { BagPriceStatus } from "../components/BagPriceStatus";
 import { useMarket } from "../components/MarketProvider";
 import CartItemList, { type ProductVariantOption } from "./_components/CartItemList";
@@ -29,7 +29,7 @@ export default function CartPage() {
     addToCart,
     removeFromCart,
     updateQuantity,
-    updateItemVariant,
+    actions, isCartOpen,
     backupToStorageOnly,
     restoreFromBackup,
     dismissBackup,
@@ -56,7 +56,7 @@ export default function CartPage() {
   });
 
   const handleProceedToCheckout = () => {
-    if (!isStoreLive() || !pricing.ready) return;
+    if (!isStoreLive() || !pricing.ready || actions.checking) return;
     handleCheckout();
   };
 
@@ -102,9 +102,8 @@ export default function CartPage() {
         const product = await getProductByHandle(handle, { country, signal: controller.signal });
         if (controller.signal.aborted || !product) return;
         const variants = product.variants.edges.map(({ node }) => ({
-          id: node.id, title: node.title, price: Number(node.price.amount).toFixed(2),
+          id: node.id, title: node.title,
           availableForSale: node.availableForSale, image: node.image,
-          stockLimit: stockLimitForVariant(node),
         }));
         setProductVariantsMap(previous => ({ ...previous, [handle]: variants }));
       } catch { /* Checkout performs authoritative availability validation. */ }
@@ -118,11 +117,11 @@ export default function CartPage() {
     const targetVariant = variants?.find((v) => v.id === newVariantId);
     if (!targetVariant || !targetVariant.availableForSale) return;
 
-    updateItemVariant(item.variantId, {
+    actions.replace(item, {
+      ...item,
       variantId: targetVariant.id,
       variantTitle: targetVariant.title,
-      price: targetVariant.price,
-      stockLimit: targetVariant.stockLimit,
+      price: undefined,
       image: targetVariant.image
         ? {
             url: targetVariant.image.url,
@@ -262,11 +261,13 @@ export default function CartPage() {
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column: Items, Upsells, and Coupons */}
-          <fieldset disabled={loading} className="lg:col-span-7 xl:col-span-7 min-w-0 space-y-6">
+          <fieldset disabled={loading || actions.checking} className="lg:col-span-7 xl:col-span-7 min-w-0 space-y-6">
             {backup && <CartBackupModal backup={backup} onRestore={restoreFromBackup} onDismiss={dismissBackup} />}
+            {!isCartOpen && <BagAdditionNotice />}
             {isStoreLive() ? <div className="hidden lg:block empty:hidden"><BagPriceStatus /></div> : <BagPriceStatus />}
             <CartItemList
               items={items}
+              priced={pricing.priced}
               productVariantsMap={productVariantsMap}
               updateQuantity={updateQuantity}
               removeFromCart={removeFromCart}
@@ -296,7 +297,7 @@ export default function CartPage() {
             discountAmount={discountAmount}
             finalTotal={finalTotal}
             discountLabel={availableCoupon?.discountLabel}
-            blocked={!pricing.ready}
+            blocked={!pricing.ready || actions.checking}
             loading={loading}
             error={error}
             items={items}

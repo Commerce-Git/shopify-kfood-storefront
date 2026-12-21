@@ -13,10 +13,11 @@ import {
   subscribeWishlist,
   toggleWishlist,
 } from "@/lib/wishlist";
+import { registeredProfiles } from "@/lib/followed-artists";
 import { useArtistFollow } from "@/lib/hooks/useArtistFollow";
 import { useCart } from "@/app/components/CartProvider";
 import { useAuth } from "@/app/components/AuthProvider";
-import { getArtistBySlug } from "@/lib/artists";
+import type { StudioProfile } from "@/lib/artists";
 import ArtistFollowButton from "@/app/components/ArtistFollowButton";
 import type { WishlistProductItem } from "@/app/api/wishlist-products/route";
 
@@ -71,7 +72,7 @@ function WishlistContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
-  const { addToCart, setIsCartOpen } = useCart();
+  const { addToCart, addBundleToCart, actions } = useCart();
   const { followedSlugs } = useArtistFollow();
 
   const tabParam = searchParams.get("tab");
@@ -123,19 +124,31 @@ function WishlistContent() {
   }, [wishlistHandles]);
 
   // 2. Fetch signature works for followed partner studios
+  const [studioProfiles, setStudioProfiles] = useState<Record<string, StudioProfile>>({});
   const [studioWorks, setStudioWorks] = useState<Record<string, WishlistProductItem[]>>({});
   const [loadingStudioWorks, setLoadingStudioWorks] = useState(false);
+  const [studioError, setStudioError] = useState(false);
+  const [studioRetry, setStudioRetry] = useState(0);
 
   useEffect(() => {
     if (followedSlugs.length === 0) {
       setStudioWorks({});
+      setStudioProfiles({});
+      setLoadingStudioWorks(false);
+      setStudioError(false);
       return;
     }
 
     let isCancelled = false;
     const fetchStudioWorks = async () => {
       setLoadingStudioWorks(true);
+      setStudioError(false);
       try {
+        if (activeTab === "saved") {
+          const profiles = await registeredProfiles(followedSlugs);
+          if (!isCancelled) setStudioProfiles(profiles);
+          return;
+        }
         const querySlugs = followedSlugs.join(",");
         const res = await fetch(
           `/api/wishlist-products?artistSlugs=${encodeURIComponent(querySlugs)}`
@@ -145,8 +158,10 @@ function WishlistContent() {
         const data = await res.json();
         if (data.success && !isCancelled) {
           setStudioWorks(data.studioWorks || {});
+          setStudioProfiles(data.studioProfiles || {});
         }
       } catch (err) {
+        if (!isCancelled) setStudioError(true);
         console.warn("[Wishlist Page] Failed to fetch studio works:", err);
       } finally {
         if (!isCancelled) {
@@ -159,7 +174,7 @@ function WishlistContent() {
     return () => {
       isCancelled = true;
     };
-  }, [followedSlugs]);
+  }, [activeTab, followedSlugs, studioRetry]);
 
   if (marketFailed) return <MarketUnavailable />;
 
@@ -167,42 +182,20 @@ function WishlistContent() {
     router.replace(`/wishlist?tab=${tab}`, { scroll: false });
   };
 
-  const handleAddToCart = (product: WishlistProductItem) => {
-    addToCart({
-      variantId: product.variantId,
-      productHandle: product.handle,
-      title: product.title,
-      variantTitle: product.variantTitle,
-      price: product.price,
-      quantity: 1,
-      image: product.image,
-    });
+  const bagItem = (product: WishlistProductItem) => ({
+    variantId: product.variantId, productHandle: product.handle, title: product.title,
+    variantTitle: product.variantTitle, quantity: 1, image: product.image,
+    price: product.price.replace(/^\$/, ''),
+  });
 
+  const handleAddToCart = async (product: WishlistProductItem) => {
+    if (!await addToCart(bagItem(product))) return;
     setAddedItemIds((prev) => ({ ...prev, [product.id]: true }));
-    setIsCartOpen(true);
-
-    setTimeout(() => {
-      setAddedItemIds((prev) => ({ ...prev, [product.id]: false }));
-    }, 2500);
+    setTimeout(() => setAddedItemIds((prev) => ({ ...prev, [product.id]: false })), 2500);
   };
 
   const handleMoveAllToCart = () => {
-    const inStockProducts = products.filter((p) => p.availableForSale);
-    if (inStockProducts.length === 0) return;
-
-    inStockProducts.forEach((product) => {
-      addToCart({
-        variantId: product.variantId,
-        productHandle: product.handle,
-        title: product.title,
-        variantTitle: product.variantTitle,
-        price: product.price,
-        quantity: 1,
-        image: product.image,
-      });
-    });
-
-    setIsCartOpen(true);
+    void addBundleToCart(products.map(bagItem));
   };
 
   const handleRemoveItem = (product: WishlistProductItem) => {
@@ -210,8 +203,8 @@ function WishlistContent() {
   };
 
   const savedCount = wishlistHandles.length;
-  const followedCount = followedSlugs.length;
-  const inStockCount = products.filter((p) => p.availableForSale).length;
+  const visibleSlugs = followedSlugs.filter(slug => Object.hasOwn(studioProfiles, slug));
+  const followedCount = visibleSlugs.length;
 
   return (
     <div className="flex-1 bg-[#FAF8F5] pb-20">
@@ -314,13 +307,14 @@ function WishlistContent() {
                   </span>
                   <span className="text-[#E8DFC8]">|</span>
                   <span className="text-[#71717A]">
-                    {inStockCount} available for immediate dispatch
+                    Prices and availability are checked when you add items.
                   </span>
                 </div>
 
-                {inStockCount >= 2 && (
+                {products.length >= 2 && (
                   <button
                     type="button"
+                    disabled={actions.checking}
                     onClick={handleMoveAllToCart}
                     className="btn-primary px-4 py-2 rounded-xl text-xs font-bold shadow-xs cursor-pointer inline-flex items-center gap-1.5 active:scale-95 transition-all"
                   >
@@ -332,7 +326,7 @@ function WishlistContent() {
                     >
                       <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                     </svg>
-                    <span>Move All In-Stock to Cart ({inStockCount})</span>
+                    <span>Add all to bag ({products.length})</span>
                   </button>
                 )}
               </div>
@@ -403,12 +397,19 @@ function WishlistContent() {
 
                         {/* Card Details */}
                         <div className="p-3.5 sm:p-4">
-                          <Link
-                            href={`/artists/${product.artistSlug}`}
-                            className="text-[11px] font-bold text-[#C25E38] hover:underline uppercase tracking-wider block truncate"
-                          >
-                            {product.artistName}
-                          </Link>
+                          {product.artistSlug ? (
+                            <Link
+                              href={`/artists/${product.artistSlug}`}
+                              prefetch={false}
+                              className="text-[11px] font-bold text-[#C25E38] hover:underline uppercase tracking-wider block truncate"
+                            >
+                              {product.artistName}
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] font-bold text-[#C25E38] uppercase tracking-wider block truncate">
+                              {product.artistName}
+                            </span>
+                          )}
                           <ProductLink
                             handle={product.handle}
                             className="text-xs sm:text-sm font-bold text-[#18181B] hover:text-[#C25E38] transition-colors mt-1 block line-clamp-2 leading-snug"
@@ -426,6 +427,7 @@ function WishlistContent() {
                         {product.availableForSale ? (
                           <button
                             type="button"
+                            disabled={actions.checking || isInCart}
                             onClick={() => handleAddToCart(product)}
                             className="w-full py-2.5 rounded-xl text-xs font-bold bg-[#18181B] hover:bg-[#C25E38] text-white transition-all shadow-xs cursor-pointer inline-flex items-center justify-center gap-1.5 active:scale-95"
                           >
@@ -479,7 +481,13 @@ function WishlistContent() {
         {/* ========================================================= */}
         {activeTab === "studios" && (
           <div className="mt-8">
-            {followedSlugs.length > 0 ? (
+            {studioError ? (
+              <button type="button" className="min-h-11 underline" onClick={() => setStudioRetry(value => value + 1)}>
+                Couldn’t load studio works. Try again
+              </button>
+            ) : loadingStudioWorks && !followedCount ? (
+              <p role="status">Loading studio works…</p>
+            ) : followedCount > 0 ? (
               <div className="space-y-6 sm:space-y-8">
                 {/* 1. Personalized Collection Header (idus benchmark) */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E8DFC8]/60">
@@ -488,22 +496,22 @@ function WishlistContent() {
                       className="text-base sm:text-lg font-bold text-[#18181B]"
                       style={{ fontFamily: "var(--font-heading)" }}
                     >
-                      You are following {followedSlugs.length} partner studio{followedSlugs.length === 1 ? "" : "s"}
+                      You are following {followedCount} partner studio{followedCount === 1 ? "" : "s"}
                     </h2>
                     <p className="text-xs text-[#71717A] mt-0.5">
-                      Private drop alerts and new curation releases are active for these studios.
+                      See the latest works from the studios you follow.
                     </p>
                   </div>
                   <span className="text-[11px] font-semibold text-[#A1A1AA] self-start sm:self-auto">
-                    {followedSlugs.length} Studio{followedSlugs.length === 1 ? "" : "s"} in Collection
+                    {followedCount} Studio{followedCount === 1 ? "" : "s"} in Collection
                   </span>
                 </div>
 
                 {/* 2. Horizontal Atelier Showcase Cards */}
                 <div className="space-y-4 sm:space-y-6">
-                  {followedSlugs.map((slug) => {
-                    const profile = getArtistBySlug(slug);
-                    const isBlankSeoul = slug === "blank-seoul";
+                  {visibleSlugs.map((slug) => {
+                    const profile = studioProfiles[slug];
+                    const isBlankSeoul = profile.slug === "blank-seoul";
                     const works = studioWorks[slug] || [];
 
                     return (
@@ -515,7 +523,8 @@ function WishlistContent() {
                         <div className="md:w-[28%] shrink-0 flex flex-row items-center justify-between md:flex-col md:items-start md:justify-between md:border-r border-[#E8DFC8]/60 pb-3 md:pb-0 md:pr-6 border-b md:border-b-0 border-[#E8DFC8]/40 gap-3">
                           {/* Unified Creator Profile Hit Area (Avatar + Studio Name) */}
                           <Link
-                            href={`/artists/${slug}`}
+                            href={`/artists/${profile.slug}`}
+                            prefetch={false}
                             className="group/studio flex items-center gap-3 transition-all cursor-pointer select-none min-w-0 active:scale-[0.98]"
                             aria-label={`Visit ${profile.name} profile`}
                           >
@@ -565,7 +574,9 @@ function WishlistContent() {
 
                         {/* Right Column: Clean Gallery 3 Signature Works Showcase (72% on desktop, maximized photo size) */}
                         <div className="md:w-[72%] flex-1">
-                          {works.length > 0 ? (
+                          {loadingStudioWorks ? (
+                            <p role="status">Loading studio works…</p>
+                          ) : works.length > 0 ? (
                             <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
                               {works.map((work) => (
                                 <ProductLink
@@ -613,7 +624,7 @@ function WishlistContent() {
                             </div>
                           ) : (
                             <div className="bg-[#FAF8F5]/80 rounded-2xl border border-[#E8DFC8]/70 p-6 text-center">
-                              <p className="text-xs text-[#71717A]">Curated studio works arriving soon.</p>
+                              <p className="text-xs text-[#71717A]">No works for your shipping destination.</p>
                             </div>
                           )}
                         </div>

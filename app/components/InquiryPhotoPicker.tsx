@@ -38,6 +38,7 @@ export function InquiryPhotoPicker({ photo, onChange, onError, disabled }: {
         onError('');
         onChange({ file, key: crypto.randomUUID() });
       }} />
+    {/* eslint-disable-next-line @next/next/no-img-element -- The ref creates and revokes a local blob preview. */}
     {photo ? <><img ref={attachPreview} alt="Photo to send" className="h-11 w-11 rounded-lg object-cover" />
       <button type="button" title="Remove photo" aria-label="Remove photo" disabled={disabled} onClick={() => onChange(null)} className="min-h-11 px-2">×</button></>
       : <button type="button" title="Attach photo" aria-label="Attach photo" disabled={disabled} onClick={() => input.current?.click()} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg">

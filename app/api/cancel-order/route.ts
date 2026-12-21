@@ -25,7 +25,7 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
         order(id: $id) {
           discountCodes
           customer {
-            email
+            defaultEmailAddress { emailAddress }
           }
         }
       }`,
@@ -33,7 +33,7 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
     );
 
     const discountCodes: string[] = data?.order?.discountCodes || [];
-    const customerEmail: string | undefined = data?.order?.customer?.email;
+    const customerEmail: string | undefined = data?.order?.customer?.defaultEmailAddress?.emailAddress;
 
     // 2. REVIEW- 접두어 쿠폰이 있는지 확인
     const usedReviewCoupon = discountCodes.find((code: string) =>

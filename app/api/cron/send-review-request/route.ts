@@ -60,9 +60,7 @@ export async function GET(request: Request) {
               customer {
                 firstName
                 lastName
-                emailMarketingConsent {
-                  marketingState
-                }
+                defaultEmailAddress { emailAddress marketingState }
               }
               tags
               fulfillments(first: 1) {
@@ -88,7 +86,7 @@ export async function GET(request: Request) {
       customer: {
         firstName: string;
         lastName: string;
-        emailMarketingConsent: { marketingState: string } | null;
+        defaultEmailAddress: { emailAddress: string; marketingState: string } | null;
       } | null;
       tags: string[];
       fulfillments: { createdAt: string }[];
@@ -117,8 +115,8 @@ export async function GET(request: Request) {
 
       try {
         // Shopify 마케팅 동의 확인 (Single Source of Truth)
-        const marketingState = order.customer?.emailMarketingConsent?.marketingState;
-        if (marketingState !== "SUBSCRIBED") {
+        const address = order.customer?.defaultEmailAddress;
+        if (address?.marketingState !== "SUBSCRIBED" || address.emailAddress.trim().toLowerCase() !== order.email.trim().toLowerCase()) {
           results.push({ order: order.name, status: "skipped (not subscribed)" });
           continue;
         }

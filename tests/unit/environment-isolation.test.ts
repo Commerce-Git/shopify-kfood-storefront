@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify/version.ts';
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -71,6 +72,7 @@ function client(rows: Map<string, Row>, shop = "dev.myshopify.com", app = "fixtu
       return Response.json(invalidResponse ? { access_token: "" } : { access_token: `token-${shop}-${app}-${secret}`, expires_in: 86400 });
     },
     require: (name: string) => {
+      if (name === './version.ts' || name === '@/lib/shopify/version') return { SHOPIFY_API_VERSION };
       if (name === "node:crypto") return crypto;
       if (name === "@/lib/supabase/admin") return { supabaseAdmin };
       if (name === "@/lib/errors") return { errorMessage: () => "error" };

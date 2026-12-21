@@ -3,6 +3,7 @@ import { marketUnavailable } from '@/lib/markets/registry';
 import { NextResponse } from "next/server";
 import { getAllProducts } from "@/lib/shopify/api";
 import { extractArtistFromProduct } from "@/lib/artists";
+import { artistDirectory } from "@/lib/artist-directory";
 
 export const dynamic = "force-dynamic";
 
@@ -53,11 +54,11 @@ export async function GET(request: Request) {
     // 1. Fetch live products from Shopify
     const market = await requestMarket();
     if (!market) return marketUnavailable();
-    const allProducts = await getAllProducts(50, market.country);
+    const [allProducts, directory] = await Promise.all([getAllProducts(50, market.country), artistDirectory()]);
 
     // 2. Identify artists in current cart
     const cartArtistSlugs = new Set<string>();
-    const artistDetailsMap = new Map<string, { slug: string; name: string; nameKo?: string; craft: string }>();
+    const artistDetailsMap = new Map<string, ArtistToFollow>();
 
     for (const handle of cartHandles) {
       const matched = allProducts.find((p) => p.handle.toLowerCase() === handle);
@@ -65,7 +66,8 @@ export async function GET(request: Request) {
         const artist = extractArtistFromProduct(matched);
         cartArtistSlugs.add(artist.slug);
 
-        if (!artistDetailsMap.has(artist.slug)) {
+        const studio = directory?.byVendor.get(matched.vendor?.trim());
+        if (studio && !artistDetailsMap.has(artist.slug)) {
           const tags = Array.isArray(matched.tags) ? matched.tags : [];
           const craft =
             matched.productType ||
@@ -74,10 +76,10 @@ export async function GET(request: Request) {
               : "Joseon Heritage Crafts");
 
           artistDetailsMap.set(artist.slug, {
-            slug: artist.slug,
-            name: artist.name,
-            nameKo: artist.nameKo,
-            craft,
+            slug: studio.profile.slug,
+            name: studio.profile.nameEn,
+            nameKo: studio.profile.name,
+            craftSummary: craft,
           });
         }
       }
@@ -141,14 +143,7 @@ export async function GET(request: Request) {
     for (const slug of cartArtistSlugs) {
       if (!artistsWithCompanions.has(slug)) {
         const details = artistDetailsMap.get(slug);
-        if (details) {
-          artistsToFollow.push({
-            slug: details.slug,
-            name: details.name,
-            nameKo: details.nameKo,
-            craftSummary: details.craft,
-          });
-        }
+        if (details) artistsToFollow.push(details);
       }
     }
 

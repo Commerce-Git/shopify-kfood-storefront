@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import type { MappedOrder } from '@/lib/shopify/admin';
 import { getArtistSlug } from '@/lib/artists';
+import { artistDirectory } from '@/lib/artist-directory';
 import { aggregateArtistStatus } from './status';
 
 async function readRows(table: 'order_status_view' | 'artist_orders', fields: string, column: string, ids: string[]) {
@@ -17,6 +18,7 @@ async function readRows(table: 'order_status_view' | 'artist_orders', fields: st
 
 export async function getOrderProgress(orders: MappedOrder[]) {
     const shopifyIds = orders.map((o) => o.id);
+    const directory = orders.length ? artistDirectory() : null;
     const viewStatusMap: Record<string, { customer_status: "placed" | "crafting" | "packaging" | "shipped" | "delivered"; delivered_at: string | null }> = {};
     const artistOrdersMap: Record<string, string[]> = {};
     const artistStatusByOrderAndVendor: Record<string, Record<string, string>> = {};
@@ -60,5 +62,5 @@ export async function getOrderProgress(orders: MappedOrder[]) {
       }
     }
 
-    return { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor };
+    return { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor, directory: await directory };
 }

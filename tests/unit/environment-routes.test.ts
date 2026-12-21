@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify/version.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ function load(file: string, env: Record<string, string>, extras: Record<string, 
   vm.runInNewContext(code, { module: mod, exports: mod.exports, process: { env }, URL, Headers, AbortSignal,
     console: { log() {}, error() {} }, ...extras,
     require: (name: string) => {
+      if (name === './version.ts' || name === '@/lib/shopify/version') return { SHOPIFY_API_VERSION };
       if (name === 'next/server') return { NextResponse: Response };
       if (name === '@/lib/errors') return { errorMessage: () => 'error' };
       if (name === '@/lib/shopify/cache' || name === './cache.ts') return { SHOPIFY_CATALOG_CACHE_TAG: 'shopify-catalog' };
@@ -27,6 +29,34 @@ function load(file: string, env: Record<string, string>, extras: Record<string, 
 function request(url: string, body?: unknown) {
   return Object.assign(new Request(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), { nextUrl: new URL(url) });
 }
+
+test('studio follow checks the public directory and allows removing a former studio', async () => {
+  const changes: string[] = [];
+  let available = true;
+  const api = load('app/api/artists/follow/route.ts', {}, {}, {
+    '@/lib/artist-directory': { artistDirectory: async () => available ? { bySlug: new Map([['maker', {}]]) } : null },
+    '@/lib/shopify/admin': {
+      updateArtistFollowStatus: async (_email: string, slug: string, action: string) => {
+        changes.push(action + '/' + slug);
+        return { success: true };
+      },
+      adminGraphQL: async () => ({ data: { customers: { edges: [
+        { node: { tags: ['follow-artist:maker', 'follow-artist:former', 'other'] } },
+      ] } } }),
+    },
+  });
+  const url = 'https://front.invalid/api/artists/follow';
+  const email = 'guest@example.invalid';
+  const change = (artistSlug: string, action = 'follow') => api.POST(request(url, { artistSlug, email, action }));
+  assert.equal((await change('former')).status, 404);
+  assert.equal((await change('maker')).status, 200);
+  const followed = await api.GET(request(url + '?email=' + email));
+  assert.deepEqual((await followed.json()).followedSlugs, ['maker']);
+  available = false;
+  assert.equal((await change('maker')).status, 503);
+  assert.equal((await change('former', 'unfollow')).status, 200);
+  assert.deepEqual(changes, ['follow/maker', 'unfollow/former']);
+});
 
 test('revalidation accepts artist JSON and rejects invalid credentials before any invalidation', async () => {
   const paths: string[] = [];
@@ -106,7 +136,7 @@ test('page and price confirmation use identical upstream requests with separate 
   const signal = AbortSignal.timeout(4000);
   await client.storefrontFetch('query Product', { handle: 'item' });
   await client.storefrontFetch('query Product', { handle: 'item' }, { cache: 'no-store', signal });
-  assert.equal(calls[0].url, 'https://dev-shop.myshopify.com/api/2025-10/graphql.json');
+  assert.equal(calls[0].url, 'https://dev-shop.myshopify.com/api/2026-10/graphql.json');
   assert.equal(calls[0].url, calls[1].url);
   assert.equal(calls[0].init.body, calls[1].init.body);
   assert.deepEqual({ ...calls[0].init.headers }, { ...calls[1].init.headers });

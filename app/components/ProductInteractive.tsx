@@ -1,11 +1,14 @@
 "use client";
 
-import { matchingVariant, stockLimitForVariant } from "@/lib/cart/items";
+import Image from "next/image";
+import { matchingVariant, boundedQuantity } from "@/lib/cart/items";
+import { canBuy, type BagQuote } from "@/lib/cart/market-prices";
+import { blockedLabel } from "./SaleStatus";
 import { useState, useRef } from "react";
 import Link from "next/link";
 import type { ShopifyProduct } from "@/lib/shopify/types";
 import { formatPrice, getProductImages } from "@/lib/shopify/api";
-import { getArtistSlug, getArtistBySlug } from "@/lib/artists";
+import type { StudioProfile } from "@/lib/artists";
 import ProductGallery from "./ProductGallery";
 import AddToCartSection from "./AddToCartSection";
 import MobileStickyBottomBar from "./MobileStickyBottomBar";
@@ -16,13 +19,14 @@ import ConciergeTriggerButton from "./ConciergeTriggerButton";
 interface ProductInteractiveProps {
   product: ShopifyProduct;
   initialVariant?: string;
+  quotes: Record<string, BagQuote>;
+  artistProfile?: StudioProfile;
 }
 
-export default function ProductInteractive({ product, initialVariant }: ProductInteractiveProps) {
+export default function ProductInteractive({ product, quotes, initialVariant, artistProfile }: ProductInteractiveProps) {
   const buyBoxRef = useRef<HTMLDivElement>(null);
   const images = getProductImages(product);
-  const artistProfile = getArtistBySlug(getArtistSlug(product.vendor || ""), product.vendor);
-  const artistDisplayName = product.vendor?.trim() || artistProfile.name || "Blank Seoul";
+  const artistDisplayName = product.vendor?.trim() || "Blank Seoul";
 
   // Helper to ignore query parameters when matching URLs
   const stripQuery = (url: string) => url.split('?')[0];
@@ -90,7 +94,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
   // State for selected option values (defaults to the first IN-STOCK variant to optimize CRO!)
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>(() => {
     const defaultOptions: Record<string, string> = {};
-    const inStockVariant = product.variants.edges.find((e) => e.node.availableForSale)?.node;
+    const inStockVariant = product.variants.edges.find((e) => canBuy(quotes[e.node.id]))?.node;
     const targetVariant = product.variants.edges.find(e => e.node.id === initialVariant)?.node || inStockVariant || product.variants.edges[0]?.node;
     targetVariant?.selectedOptions.forEach((opt) => {
       defaultOptions[opt.name] = opt.value;
@@ -101,11 +105,18 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
   // Calculate matching variant
   const selectedVariant = matchingVariant(product.variants.edges.map(edge => edge.node), selectedOptions);
 
-  const price = selectedVariant?.price.amount || product.priceRange.minVariantPrice.amount;
-  const currency = selectedVariant?.price.currencyCode || product.priceRange.minVariantPrice.currencyCode;
-  const compareAtPrice = selectedVariant?.compareAtPrice?.amount || null;
+  const quote = selectedVariant && quotes[selectedVariant.id];
+  const currency = 'USD';
+  const displayPrice = quote?.amount ? formatPrice(quote.amount, currency) : blockedLabel(quote);
+  const compareAtPrice = quote?.amount ? selectedVariant?.compareAtPrice?.amount : null;
+  const [selection, setSelection] = useState<{ id: string; quantity: number } | null>(null);
+  const quantity = selection && selection.id === selectedVariant?.id
+    ? boundedQuantity(selection.quantity, quote?.maxQuantity) || 1 : 1;
+  const setQuantity = (value: number) => {
+    if (selectedVariant) setSelection({ id: selectedVariant.id, quantity: value });
+  };
 
-  const priceNum = parseFloat(price);
+  const priceNum = Number(quote?.amount);
   const compareNum = compareAtPrice ? parseFloat(compareAtPrice) : null;
   const discount =
     compareNum && compareNum > priceNum
@@ -143,7 +154,12 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
     }
   };
 
-  // 2026 Gold Standard Matrix Availability Logic
+  // Pending prices and failed checks still have a retry action. Strike through
+  // only a missing combination or an option known to be unavailable.
+  const unavailable = (id: string) => {
+    const reason = quotes[id]?.reason;
+    return reason === 'SOLD_OUT' || reason === 'UNAVAILABLE';
+  };
   const isOptionValueSoldOut = (optionName: string, value: string) => {
     const isFirstOption = allOptions.length > 0 && allOptions[0].name === optionName;
 
@@ -153,7 +169,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
         edge.node.selectedOptions.some((opt) => opt.name === optionName && opt.value === value)
       );
       if (variantsWithThisValue.length === 0) return true;
-      return variantsWithThisValue.every((edge) => !edge.node.availableForSale);
+      return variantsWithThisValue.every((edge) => unavailable(edge.node.id));
     }
 
     // For 2nd+ option (e.g. Size), check availability with the currently selected options
@@ -164,7 +180,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
       );
     })?.node;
 
-    return matchingVariant ? !matchingVariant.availableForSale : true;
+    return !matchingVariant || unavailable(matchingVariant.id);
   };
 
   return (
@@ -195,7 +211,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
                 className="text-3xl sm:text-4xl font-extrabold text-[#18181B]"
                 style={{ fontFamily: "var(--font-heading)" }}
               >
-                {!selectedVariant && "From "}{formatPrice(price, currency)}
+                {displayPrice}
               </span>
               {compareNum && compareNum > priceNum && (
                 <span className="text-base sm:text-lg text-text-muted line-through">
@@ -267,19 +283,17 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
 
           {!selectedVariant && <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This option combination is unavailable. Please choose another option.</p>}
           {/* 5. Add to Cart Section (Immediate Action Zone) */}
-          {selectedVariant?.id && (
+          {selectedVariant?.id && quote && (
             <div className="pt-2 space-y-3">
               <AddToCartSection
                 key={selectedVariant.id}
-                initialStockLimit={stockLimitForVariant(selectedVariant)}
+                quote={quote}
+                quantity={quantity}
+                setQuantity={setQuantity}
                 productId={product.id}
                 variantId={selectedVariant.id}
-                price={price}
-                currency={currency}
                 productTitle={product.title}
                 productHandle={product.handle}
-                availableForSale={selectedVariant.availableForSale}
-                productTags={product.tags}
                 variantTitle={selectedVariant.title}
                 image={selectedVariant.image || product.images.edges[0]?.node || null}
               />
@@ -309,7 +323,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
                   productHandle={product.handle}
                   productImageUrl={selectedVariant?.image?.url || images[0]?.url}
                   artistName={artistDisplayName}
-                  artistSlug={getArtistSlug(product.vendor || "")}
+                  artistSlug={artistProfile?.slug}
                   variantTitle={selectedVariant?.title}
                 />
               </div>
@@ -317,7 +331,7 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
           )}
 
           {/* Etsy-Standard 2-Tier Product Trust Accordions */}
-          <ProductTrustAccordions product={product} />
+          <ProductTrustAccordions product={product} artistSlug={artistProfile?.slug} />
 
 
 
@@ -353,7 +367,10 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
                   className="overflow-hidden rounded-2xl border border-[#E8DFC8]/70 bg-white shadow-2xs transition-all duration-500 ease-out hover:shadow-md"
                 >
                   <div className="bg-[#F5F0E6] w-full">
-                    <img
+                    <Image
+                      width={img.width || 1000}
+                      height={img.height || 1000}
+                      sizes="(max-width: 1000px) 100vw, 1000px"
                       src={img.url}
                       alt={img.alt || `${product.title} craft detail ${idx + 1}`}
                       className="w-full h-auto block object-cover mx-auto"
@@ -369,56 +386,59 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
       )}
 
       {/* Maker / brand profile and product-specific support */}
-      {product.vendor && (
-        <section aria-label="Maker and brand" className="max-w-[1000px] mx-auto grid grid-cols-1 gap-5 rounded-3xl border border-[#E8DFC8] bg-[#F4EFE6] p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-8 lg:p-8">
-          <div className="flex min-w-0 items-center gap-4 self-start">
-            <Link href={`/artists/${getArtistSlug(product.vendor)}`} aria-label={`View ${artistDisplayName} profile`} className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[#E8DFC8] bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E] sm:h-16 sm:w-16">
-              <img
-                src={artistProfile.avatar || "/assets/blank_seoul_symbol.png"}
-                alt=""
-                className="w-full h-full object-cover"
-              />
-            </Link>
-            <div className="min-w-0">
-              <p className="mb-1 text-xs font-medium text-zinc-600">Discover the maker or brand</p>
-              <h3
-                className="break-words text-lg font-semibold leading-snug text-[#18181B] [overflow-wrap:anywhere] sm:text-xl"
-                style={{ fontFamily: "var(--font-heading)" }}
-              >
-                <Link href={`/artists/${getArtistSlug(product.vendor)}`} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E]">{artistDisplayName}</Link>
-              </h3>
+      <section aria-label={artistProfile ? "Maker and brand" : "Product support"} className="max-w-[1000px] mx-auto grid grid-cols-1 gap-5 rounded-3xl border border-[#E8DFC8] bg-[#F4EFE6] p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-8 lg:p-8">
+        {artistProfile && (
+          <>
+            <div className="flex min-w-0 items-center gap-4 self-start">
+              <Link prefetch={false} href={`/artists/${artistProfile.slug}`} aria-label={`View ${artistDisplayName} profile`} className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-[#E8DFC8] bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E] sm:h-16 sm:w-16">
+                <Image width={64} height={64}
+                  src={artistProfile.avatar || "/assets/blank_seoul_symbol.png"}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
+              </Link>
+              <div className="min-w-0">
+                <p className="mb-1 text-xs font-medium text-zinc-600">Discover the maker or brand</p>
+                <h3
+                  className="break-words text-lg font-semibold leading-snug text-[#18181B] [overflow-wrap:anywhere] sm:text-xl"
+                  style={{ fontFamily: "var(--font-heading)" }}
+                >
+                  <Link prefetch={false} href={`/artists/${artistProfile.slug}`} className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E]">{artistDisplayName}</Link>
+                </h3>
+              </div>
             </div>
-          </div>
 
-          <div className="grid min-w-0 grid-cols-2 items-start gap-3">
-            <ArtistFollowButton
-              artistSlug={getArtistSlug(product.vendor)}
-              artistName={artistDisplayName}
-              variant="profile"
-            />
-            <Link
-              href={`/artists/${getArtistSlug(product.vendor)}`}
-              className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#18181B] px-4 py-2.5 text-sm font-semibold leading-5 text-white transition-colors hover:bg-[#2D4A3E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E]"
-            >
-              View profile <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-          <div className="flex min-w-0 flex-col items-start border-t border-[#E8DFC8] pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 lg:col-span-2">
-            <ConciergeTriggerButton
-              variant="pdp-atelier"
-              contextType="product"
-              productTitle={product.title}
-              productHandle={product.handle}
-              productImageUrl={selectedVariant?.image?.url || images[0]?.url}
-              variantTitle={selectedVariant?.title}
-              artistName={artistDisplayName}
-              artistSlug={getArtistSlug(product.vendor || "")}
-              artistAvatar={artistProfile.avatar}
-            />
-            <p className="text-xs leading-5 text-zinc-600">Answered by Blank Seoul Support</p>
-          </div>
-        </section>
-      )}
+            <div className="grid min-w-0 grid-cols-2 items-start gap-3">
+              <ArtistFollowButton
+                artistSlug={artistProfile.slug}
+                artistName={artistDisplayName}
+                variant="profile"
+              />
+              <Link
+                prefetch={false}
+                href={`/artists/${artistProfile.slug}`}
+                className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#18181B] px-4 py-2.5 text-sm font-semibold leading-5 text-white transition-colors hover:bg-[#2D4A3E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2D4A3E]"
+              >
+                View profile <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </>
+        )}
+        <div className={`flex min-w-0 flex-col items-start sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 lg:col-span-2 ${artistProfile ? "border-t border-[#E8DFC8] pt-3" : ""}`}>
+          <ConciergeTriggerButton
+            variant="pdp-atelier"
+            contextType="product"
+            productTitle={product.title}
+            productHandle={product.handle}
+            productImageUrl={selectedVariant?.image?.url || images[0]?.url}
+            variantTitle={selectedVariant?.title}
+            artistName={artistDisplayName}
+            artistSlug={artistProfile?.slug}
+            artistAvatar={artistProfile?.avatar}
+          />
+          <p className="text-xs leading-5 text-zinc-600">Answered by Blank Seoul Support</p>
+        </div>
+      </section>
 
       {/* 2026 Mobile Sticky Bottom Action Bar + Bottom Drawer Sheet */}
       <MobileStickyBottomBar
@@ -427,8 +447,10 @@ export default function ProductInteractive({ product, initialVariant }: ProductI
         setSelectedOptions={setSelectedOptions}
         allOptions={allOptions}
         selectedVariant={selectedVariant ?? null}
-        price={price}
-        currency={currency}
+        quote={quote}
+        displayPrice={displayPrice}
+        quantity={quantity}
+        setQuantity={setQuantity}
         targetRef={buyBoxRef}
         isOptionValueSoldOut={isOptionValueSoldOut}
       />

@@ -1,13 +1,16 @@
 import { countryProductPath } from '../markets/selection.ts';
+import { canBuy, type BagQuote } from '../cart/market-prices.ts';
 import type { ShopifyProduct } from './types.ts';
 
 /** The page and the public offer must select the same option. Never include store-wide ratings. */
-export function productSchema(product: ShopifyProduct, country: string, siteOrigin: string, requestedVariant?: string) {
+export function productSchema(product: ShopifyProduct, country: string, siteOrigin: string, quotes: Record<string, BagQuote>, requestedVariant?: string) {
   const variants = product.variants.edges;
   const firstVariant = variants.find(({ node }) => node.id.split('/').pop() === requestedVariant)?.node
-    ?? variants.find(({ node }) => node.availableForSale)?.node ?? variants[0]?.node;
-  const { amount: price, currencyCode: currency } = firstVariant?.price ?? product.priceRange.minVariantPrice;
-  const isAvailable = product.availableForSale && firstVariant?.availableForSale;
+    ?? variants.find(({ node }) => canBuy(quotes[node.id]))?.node ?? variants[0]?.node;
+  const quote = firstVariant && quotes[firstVariant.id];
+  const price = quote?.amount;
+  const currency = 'USD';
+  const isAvailable = canBuy(quote);
   const materialTag = product.tags
     ?.find((t) => t.toLowerCase().startsWith("material:"))
     ?.split(":")[1]
@@ -33,7 +36,7 @@ export function productSchema(product: ShopifyProduct, country: string, siteOrig
       "@type": "Country",
       name: "South Korea",
     },
-    offers: {
+    offers: !price ? undefined : {
       "@type": "Offer",
       url: canonicalUrl,
       price: price,

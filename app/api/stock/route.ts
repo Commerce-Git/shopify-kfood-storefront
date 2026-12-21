@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '@/lib/shopify/version';
 import { errorMessage } from "@/lib/errors";
 import { NextResponse } from "next/server";
 
@@ -5,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const SHOPIFY_STORE_DOMAIN = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || "";
 const SHOPIFY_STOREFRONT_TOKEN = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN || "";
-const STOREFRONT_API_URL = `https://${SHOPIFY_STORE_DOMAIN}/api/2025-10/graphql.json`;
+const STOREFRONT_API_URL = `https://${SHOPIFY_STORE_DOMAIN}/api/${SHOPIFY_API_VERSION}/graphql.json`;
 
 const query = `
   query GetVariantStock($id: ID!) {

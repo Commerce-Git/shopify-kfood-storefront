@@ -1,4 +1,5 @@
 import type { CartItem } from '../shopify/types.ts';
+import { isUsdAmount } from './market-prices.ts';
 
 export interface CheckoutResponse {
   cartCreate: {
@@ -40,7 +41,8 @@ export function checkoutDestination(data: CheckoutResponse, items: CartItem[], c
   }
   const expectedPrices = new Map(items.map(item => [item.variantId, Number(item.price)]));
   for (const { node: { merchandise } } of cart.lines.edges) {
-    if (merchandise.price?.currencyCode !== 'USD' || Number(merchandise.price.amount) !== expectedPrices.get(merchandise.id)) {
+    if (merchandise.price?.currencyCode !== 'USD' || !isUsdAmount(merchandise.price.amount) ||
+        Number(merchandise.price.amount) !== expectedPrices.get(merchandise.id)) {
       throw new CartChangedError('Prices changed. Review your bag before continuing.');
     }
   }

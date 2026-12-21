@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from './version.ts';
 import type { StorefrontResponse } from "./types.ts";
 import { SHOPIFY_CATALOG_CACHE_TAG } from './cache.ts';
 
@@ -14,7 +15,7 @@ export async function storefrontFetch<T>(
     process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || "";
   const storefrontToken =
     process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN || "";
-  const storefrontApiUrl = `https://${storeDomain}/api/2025-10/graphql.json`;
+  const storefrontApiUrl = `https://${storeDomain}/api/${SHOPIFY_API_VERSION}/graphql.json`;
 
   // If no token configured, throw a helpful error
   if (!storeDomain || !storefrontToken) {

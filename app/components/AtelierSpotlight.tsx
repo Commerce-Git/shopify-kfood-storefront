@@ -3,14 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 
-interface Atelier {
-  slug: string;
-  name: string;
-  nameEn: string;
-  discipline: string;
-  avatar: string;
-}
-
 interface AtelierSpotlightProps {
   artists?: Array<{
     slug: string;
@@ -25,7 +17,6 @@ export default function AtelierSpotlight({ artists }: AtelierSpotlightProps) {
     return null;
   }
 
-  const displayAteliers = artists;
   return (
     <section className="py-10 sm:py-14 bg-[#F5F0E6] border-y border-[#E8DFC8]" id="ateliers">
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6">
@@ -57,10 +48,11 @@ export default function AtelierSpotlight({ artists }: AtelierSpotlightProps) {
 
         {/* Circular Avatars Row (Instagram Story / Etsy Style) */}
         <div className="flex items-center justify-start sm:justify-center gap-6 sm:gap-10 lg:gap-14 overflow-x-auto no-scrollbar py-2">
-          {displayAteliers.map((atelier) => (
+          {artists.map((atelier) => (
             <Link
               key={atelier.slug}
               href={`/artists/${atelier.slug}`}
+              prefetch={false}
               className="group flex flex-col items-center shrink-0 text-center"
             >
               {/* Circular Avatar Container */}

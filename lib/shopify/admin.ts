@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from './version.ts';
 import { errorMessage } from "@/lib/errors";
 /**
  * Shopify Admin API client (2026+ OAuth flow).
@@ -19,8 +20,7 @@ const SHOPIFY_CLIENT_ID =
 const SHOPIFY_CLIENT_SECRET =
   process.env.SHOPIFY_CLIENT_SECRET || "";
 
-const ADMIN_API_VERSION = "2025-10";
-const ADMIN_API_URL = `https://${SHOPIFY_STORE_DOMAIN}/admin/api/${ADMIN_API_VERSION}`;
+const ADMIN_API_URL = `https://${SHOPIFY_STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}`;
 const TOKEN_URL = `https://${SHOPIFY_STORE_DOMAIN}/admin/oauth/access_token`;
 
 // ---- Token Cache (in-memory for same-process reuse) ----
@@ -163,7 +163,7 @@ export async function adminGraphQL(
     const token = await getAdminToken();
 
     const response = await adminFetch(
-      `https://${SHOPIFY_STORE_DOMAIN}/admin/api/${ADMIN_API_VERSION}/graphql.json`,
+      `https://${SHOPIFY_STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`,
       {
         method: "POST",
         headers: {
@@ -269,6 +269,7 @@ export interface OrderPackage {
   packageId: string;
   vendor: string;
   vendorSlug: string;
+  profileSlug?: string;
   artistAvatar?: string | null;
   items: OrderPackageItem[];
   step: number; // 0: Ordered, 1: Crafting, 2: Packaging, 3: In Transit, 4: Delivered
@@ -391,7 +392,7 @@ function mapAdminOrder(order: AdminOrder): MappedOrder {
           variantId: item.variant_id
             ? `gid://shopify/ProductVariant/${item.variant_id}`
             : null,
-          vendor: item.vendor || "Blank Seoul",
+          vendor: item.vendor || undefined,
           variant: {
             title: item.variant_title || "",
             price: {
@@ -579,10 +580,7 @@ export async function isMarketingSubscribed(email: string): Promise<boolean> {
         customers(first: 1, query: $query) {
           edges {
             node {
-              email
-              emailMarketingConsent {
-                marketingState
-              }
+              defaultEmailAddress { emailAddress marketingState }
             }
           }
         }
@@ -594,9 +592,9 @@ export async function isMarketingSubscribed(email: string): Promise<boolean> {
     });
 
     const customer = result?.data?.customers?.edges?.[0]?.node;
-    if (!customer || customer.email?.trim().toLowerCase() !== email.trim().toLowerCase()) return false;
+    if (!customer || customer.defaultEmailAddress?.emailAddress?.trim().toLowerCase() !== email.trim().toLowerCase()) return false;
 
-    return customer.emailMarketingConsent?.marketingState === "SUBSCRIBED";
+    return customer.defaultEmailAddress?.marketingState === "SUBSCRIBED";
   } catch (err) {
     console.error("[Admin API] Marketing consent check failed:", err);
     return false; // Fail-safe: don't send if we can't verify
@@ -619,7 +617,7 @@ export async function updateMarketingConsent(
         customers(first: 1, query: $query) {
           edges {
             node {
-              email
+              defaultEmailAddress { emailAddress }
               id
             }
           }
@@ -632,7 +630,7 @@ export async function updateMarketingConsent(
     });
 
     const matchedCustomer = searchResult?.data?.customers?.edges?.[0]?.node;
-    const customerId = matchedCustomer?.email?.trim().toLowerCase() === email.trim().toLowerCase() ? matchedCustomer.id : null;
+    const customerId = matchedCustomer?.defaultEmailAddress?.emailAddress?.trim().toLowerCase() === email.trim().toLowerCase() ? matchedCustomer.id : null;
     if (!customerId) {
       return { success: false, error: "Customer not found in Shopify." };
     }
@@ -643,9 +641,7 @@ export async function updateMarketingConsent(
         customerEmailMarketingConsentUpdate(input: $input) {
           customer {
             id
-            emailMarketingConsent {
-              marketingState
-            }
+            defaultEmailAddress { marketingState }
           }
           userErrors {
             field
@@ -665,11 +661,15 @@ export async function updateMarketingConsent(
       },
     });
 
-    const userErrors = result?.data?.customerEmailMarketingConsentUpdate?.userErrors;
+    const update = result?.data?.customerEmailMarketingConsentUpdate;
+    const userErrors = update?.userErrors;
     if (userErrors?.length > 0) {
       return { success: false, error: userErrors[0].message };
     }
 
+    if (update?.customer?.id !== customerId || update.customer.defaultEmailAddress?.marketingState !== state) {
+      return { success: false, error: "Shopify did not confirm the marketing preference." };
+    }
     return { success: true };
   } catch (err) {
     console.error("[Admin API] Marketing consent update failed:", err);
@@ -691,10 +691,7 @@ export async function checkIsSubscribed(email: string): Promise<boolean> {
         customers(first: 1, query: $query) {
           edges {
             node {
-              email
-              emailMarketingConsent {
-                marketingState
-              }
+              defaultEmailAddress { emailAddress marketingState }
               tags
             }
           }
@@ -703,9 +700,9 @@ export async function checkIsSubscribed(email: string): Promise<boolean> {
       { query: emailSearch(email) }
     );
     const node = result?.data?.customers?.edges?.[0]?.node;
-    if (!node || node.email?.trim().toLowerCase() !== email.trim().toLowerCase()) return false;
+    if (!node || node.defaultEmailAddress?.emailAddress?.trim().toLowerCase() !== email.trim().toLowerCase()) return false;
 
-    const marketingState = node.emailMarketingConsent?.marketingState;
+    const marketingState = node.defaultEmailAddress?.marketingState;
     if (marketingState === "UNSUBSCRIBED" || marketingState === "NOT_SUBSCRIBED") {
       return false;
     }
@@ -742,7 +739,7 @@ export async function updateArtistFollowStatus(
         customers(first: 1, query: $query) {
           edges {
             node {
-              email
+              defaultEmailAddress { emailAddress }
               id
               tags
             }
@@ -753,7 +750,7 @@ export async function updateArtistFollowStatus(
     );
 
     const customerNode = searchResult?.data?.customers?.edges?.[0]?.node;
-    if (customerNode && customerNode.email?.trim().toLowerCase() !== cleanEmail) throw new Error("Customer email did not match.");
+    if (customerNode && customerNode.defaultEmailAddress?.emailAddress?.trim().toLowerCase() !== cleanEmail) throw new Error("Customer email did not match.");
     const customerId = customerNode?.id;
     const existingTags: string[] = Array.isArray(customerNode?.tags) ? customerNode.tags : [];
 

@@ -151,9 +151,7 @@ export async function GET(request: Request) {
             node {
               id
               tags
-              emailMarketingConsent {
-                marketingState
-              }
+              defaultEmailAddress { emailAddress marketingState }
             }
           }
         }
@@ -162,11 +160,11 @@ export async function GET(request: Request) {
     );
 
     const customer = searchResult?.data?.customers?.edges?.[0]?.node;
-    if (customer) {
+    if (customer?.defaultEmailAddress?.emailAddress?.trim().toLowerCase() === email) {
       const tags: string[] = customer.tags || [];
       const hasWaitlistTag = tags.includes("launch_waitlist");
       const hasNewsletterTag = tags.includes("newsletter");
-      const isSubscribed = customer.emailMarketingConsent?.marketingState === "SUBSCRIBED";
+      const isSubscribed = customer.defaultEmailAddress?.marketingState === "SUBSCRIBED";
 
       if (hasWaitlistTag || hasNewsletterTag || isSubscribed) {
         return NextResponse.json({

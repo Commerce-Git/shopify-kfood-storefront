@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -72,16 +71,6 @@ const BANNERS: BannerCard[] = [
 ];
 
 export default function PlatformHeroBanners() {
-  const [currentIndex, setCurrentIndex] = useState(0);
-
-  const handlePrev = () => {
-    setCurrentIndex((prev) => (prev === 0 ? BANNERS.length - 1 : prev - 1));
-  };
-
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev === BANNERS.length - 1 ? 0 : prev + 1));
-  };
-
   return (
     <section className="py-6 bg-[#FBF9F5]">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 relative">

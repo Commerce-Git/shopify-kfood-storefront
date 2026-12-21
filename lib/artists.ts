@@ -1,5 +1,3 @@
-import type { ShopifyProduct } from "@/lib/shopify/types";
-
 export interface ArtistProfile {
   slug: string;
   name: string;
@@ -12,13 +10,6 @@ export interface ArtistProfile {
   specialties: string[];
   established?: string;
   instagram?: string;
-}
-
-export interface ArtistWithProducts {
-  profile: ArtistProfile;
-  worksCount: number;
-  products: ShopifyProduct[];
-  highlightImage: string;
 }
 
 // Vendor to Slug mapping dictionary for common Korean vendor names
@@ -92,7 +83,7 @@ export function extractArtistFromProduct(product: {
 export function getArtistSlug(vendor: string = ""): string {
   const trimmed = (vendor || "").trim();
   if (!trimmed) return "blank-seoul";
-  if (VENDOR_TO_SLUG_MAP[trimmed]) {
+  if (Object.hasOwn(VENDOR_TO_SLUG_MAP, trimmed)) {
     return VENDOR_TO_SLUG_MAP[trimmed];
   }
   // Generic slug generator: preserve word unity (CamelCase), convert spaces/symbols to hyphens
@@ -135,147 +126,66 @@ export function getArtistBySlug(slug: string, rawVendor?: string): ArtistProfile
   };
 }
 
-/**
- * Aggregate live Shopify products into unique artist studios
- * Only returns artists that actually have live products
- */
-export function getAllArtistsWithProducts(products: ShopifyProduct[] = []): ArtistWithProducts[] {
-  const artistMap = new Map<string, { profile: ArtistProfile; products: ShopifyProduct[] }>();
-
-  // Aggregate live Shopify products
-  for (const product of products) {
-    const vendor = product.vendor?.trim() || "Blank Seoul";
-    const slug = getArtistSlug(vendor);
-    
-    if (!artistMap.has(slug)) {
-      const profile = getArtistBySlug(slug, vendor);
-      profile.name = vendor;
-      profile.nameEn = vendor;
-      artistMap.set(slug, { profile, products: [] });
-    }
-
-    artistMap.get(slug)!.products.push(product);
-  }
-
-  // Transform into sorted array
-  const result: ArtistWithProducts[] = [];
-
-  for (const [, data] of artistMap.entries()) {
-    if (data.products.length > 0) {
-      const firstProductImg = data.products[0]?.images?.edges?.[0]?.node?.url;
-      result.push({
-        profile: data.profile,
-        worksCount: data.products.length,
-        products: data.products,
-        highlightImage: firstProductImg || data.profile.coverImage || data.profile.avatar,
-      });
-    }
-  }
-
-  // Sort by works count descending
-  return result.sort((a, b) => b.worksCount - a.worksCount);
+export interface ArtistAccount {
+  artist_name: string | null;
+  artist_name_en: string | null;
+  avatar_url: string | null;
 }
 
-/**
- * Supabase DB(artist_accounts) 및 Shopify 실시간 상품을 결합한 100% 동적 작가 목록 반환
- */
-export async function getEnrichedArtistsWithProducts(products: ShopifyProduct[] = []): Promise<ArtistWithProducts[]> {
-  const artistMap = new Map<string, ArtistWithProducts>();
+export type StudioProfile = Pick<ArtistProfile, 'slug' | 'name' | 'nameEn' | 'avatar' | 'location'>;
 
-  // 1. Group live Shopify products
-  const liveArtists = getAllArtistsWithProducts(products);
-  for (const item of liveArtists) {
-    artistMap.set(item.profile.slug, item);
-  }
-
-  // 2. Query Supabase DB artist_accounts
-  try {
-    const { supabaseAdmin } = await import("@/lib/supabase/admin");
-    const { data: dbAccounts } = await supabaseAdmin
-      .from("artist_accounts")
-      .select("artist_name, artist_name_en, avatar_url, bio, specialties, discipline, location");
-
-    if (dbAccounts && dbAccounts.length > 0) {
-      for (const dbAcc of dbAccounts) {
-        const slug = getArtistSlug(dbAcc.artist_name || dbAcc.artist_name_en || "");
-        if (!slug) continue;
-
-        if (artistMap.has(slug)) {
-          // Enrich existing live artist
-          const item = artistMap.get(slug)!;
-          if (dbAcc.artist_name) item.profile.name = dbAcc.artist_name;
-          if (dbAcc.artist_name_en) item.profile.nameEn = dbAcc.artist_name_en;
-          if (dbAcc.avatar_url) item.profile.avatar = dbAcc.avatar_url;
-          if (dbAcc.bio) item.profile.bio = dbAcc.bio;
-          if (dbAcc.discipline) item.profile.discipline = dbAcc.discipline;
-          if (dbAcc.location) item.profile.location = dbAcc.location;
-        } else {
-          // Add DB artist even if 0 products yet
-          const profile: ArtistProfile = {
-            slug,
-            name: dbAcc.artist_name || slug,
-            nameEn: dbAcc.artist_name_en || dbAcc.artist_name || slug,
-            discipline: dbAcc.discipline || "Korean Products & Design",
-            location: dbAcc.location || "South Korea",
-            bio: dbAcc.bio || "Discover this maker or brand and their products made in Korea.",
-            avatar: dbAcc.avatar_url || "/assets/blank_seoul_symbol.png",
-            coverImage: "/assets/korean_artisan_crafts_hero.jpg",
-            specialties: Array.isArray(dbAcc.specialties) ? dbAcc.specialties : ["Made in Korea", "Verified Studio"],
-          };
-          artistMap.set(slug, {
-            profile,
-            worksCount: 0,
-            products: [],
-            highlightImage: profile.avatar,
-          });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn("Failed to fetch artist_accounts from Supabase DB:", err);
-  }
-
-  return Array.from(artistMap.values()).sort((a, b) => b.worksCount - a.worksCount);
+export interface Studio {
+  profile: StudioProfile;
+  vendors: string[];
 }
 
-/**
- * Supabase DB(artist_accounts)에서 최신 정보를 결합한 단일 작가 프로필 반환
- */
-export async function getEnrichedArtistBySlug(slug: string, rawVendor?: string): Promise<ArtistProfile> {
-  const profile = getArtistBySlug(slug, rawVendor);
+export interface ArtistDirectory {
+  studios: Studio[];
+  bySlug: Map<string, Studio>;
+  byVendor: Map<string, Studio>;
+}
 
-  try {
-    const { supabaseAdmin } = await import("@/lib/supabase/admin");
-    const { data: dbAccounts } = await supabaseAdmin
-      .from("artist_accounts")
-      .select("artist_name, artist_name_en, avatar_url, bio, discipline, location, specialties");
+// Only an account creates a public studio. A URL alias is not proof of a vendor match.
+export function groupStudios(accounts: ArtistAccount[]): ArtistDirectory {
+  const bySlug = new Map<string, Studio>();
+  const byVendor = new Map<string, Studio>();
+  for (const row of accounts) {
+    const name = row.artist_name?.trim() || row.artist_name_en?.trim();
+    if (!name) continue;
+    const slug = getArtistSlug(name);
+    const profile = {
+      slug, name, nameEn: row.artist_name_en?.trim() || name,
+      avatar: row.avatar_url || '/assets/blank_seoul_symbol.png', location: 'South Korea',
+    };
+    bySlug.set(slug, { profile, vendors: [name] });
+  }
 
-    if (dbAccounts && dbAccounts.length > 0) {
-      const normalizedSlug = slug.toLowerCase();
-      const match = dbAccounts.find((a) => {
-        return (
-          a.artist_name === profile.name ||
-          getArtistSlug(a.artist_name) === normalizedSlug ||
-          (a.artist_name_en && getArtistSlug(a.artist_name_en) === normalizedSlug)
-        );
-      });
-
-      if (match) {
-        if (match.artist_name) profile.name = match.artist_name;
-        if (match.artist_name_en) profile.nameEn = match.artist_name_en;
-        if (match.avatar_url) profile.avatar = match.avatar_url;
-        if (match.bio) profile.bio = match.bio;
-        if (match.discipline) profile.discipline = match.discipline;
-        if (match.location) profile.location = match.location;
-      }
+  // Reserve primary slugs before assigning translations and legacy vendor spellings.
+  const studios = [...bySlug.values()];
+  for (const studio of studios) {
+    const alias = getArtistSlug(studio.profile.nameEn);
+    if (!bySlug.has(alias)) bySlug.set(alias, studio);
+    if (bySlug.get(alias) === studio && !studio.vendors.includes(studio.profile.nameEn)) {
+      studio.vendors.push(studio.profile.nameEn);
     }
-  } catch (err) {
-    console.warn("Failed to fetch single artist from DB:", err);
   }
-
-  if (!profile.avatar || profile.avatar.trim() === "") {
-    profile.avatar = "/assets/blank_seoul_symbol.png";
+  for (const [name, slug] of Object.entries(VENDOR_TO_SLUG_MAP)) {
+    const studio = bySlug.get(slug);
+    if (studio && !studio.vendors.includes(name)) studio.vendors.push(name);
   }
+  for (const studio of studios) {
+    for (const vendor of studio.vendors) byVendor.set(vendor, studio);
+  }
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  studios.sort((a, b) => collator.compare(a.profile.nameEn, b.profile.nameEn) ||
+    a.profile.slug.localeCompare(b.profile.slug, 'en'));
+  return { studios, bySlug, byVendor };
+}
 
-  return profile;
+export function findStudio(directory: ArtistDirectory, slug: string) {
+  try {
+    return directory.bySlug.get(decodeURIComponent(slug).toLowerCase());
+  } catch {
+    return undefined;
+  }
 }

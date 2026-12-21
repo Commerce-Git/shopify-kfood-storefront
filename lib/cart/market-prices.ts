@@ -1,10 +1,30 @@
+export type SaleIssue = 'PRICE_PENDING' | 'SOLD_OUT' | 'UNAVAILABLE' | 'CHECK_FAILED' | 'QUANTITY_LIMIT';
 export type BagQuote = {
   id: string;
   amount?: string;
   maxQuantity?: number;
   quantityExceeded?: boolean;
+  reason?: SaleIssue;
   issue?: string;
+  productHandle?: string;
 };
+
+export const saleMessage = {
+  PRICE_PENDING: 'Price is being confirmed for this destination.',
+  SOLD_OUT: 'Sold out.',
+  UNAVAILABLE: 'Unavailable for this destination.',
+  CHECK_FAILED: 'We couldn’t confirm availability. Please try again.',
+} as const;
+
+export function isUsdAmount(amount: unknown): amount is string {
+  return typeof amount === 'string' && /^\d+(?:\.\d+)?$/.test(amount) &&
+    Number.isFinite(Number(amount)) && Number(amount) > 0;
+}
+
+export function canBuy(quote?: BagQuote) {
+  return !!quote && isUsdAmount(quote.amount) && !quote.issue && !quote.reason && !quote.quantityExceeded &&
+    Number.isSafeInteger(quote.maxQuantity) && (quote.maxQuantity ?? 0) > 0;
+}
 
 export class BagDestinationError extends Error {}
 
@@ -31,7 +51,7 @@ export async function fetchBagPrices(country: string, ids: string[], signal: Abo
     if (result.country !== country || !Array.isArray(result.prices) || result.prices.length !== batch.length ||
         result.prices.some((quote: BagQuote | null, index: number) => !quote || quote.id !== batch[index] ||
           (quantities && !quote.issue && (quote.maxQuantity == null || !Number.isSafeInteger(quote.maxQuantity) || quote.maxQuantity < 1 ||
-            typeof quote.amount !== 'string' || !Number.isFinite(Number(quote.amount)) || Number(quote.amount) <= 0)))) {
+            !isUsdAmount(quote.amount))))) {
       throw new Error('Incomplete bag prices.');
     }
     prices.push(...result.prices);

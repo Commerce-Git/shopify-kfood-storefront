@@ -4,6 +4,8 @@
  * and cross-component reactive events.
  */
 
+import type { StudioProfile } from "./artists";
+
 export const ARTIST_FOLLOW_STORAGE_KEY = "blank_seoul_followed_artists";
 
 let cachedFollowedRaw: string | null = null;
@@ -19,7 +21,7 @@ export function getFollowedArtists(): string[] {
     }
     cachedFollowedRaw = raw;
     const parsed = JSON.parse(raw);
-    cachedFollowed = Array.isArray(parsed) ? parsed : [];
+    cachedFollowed = Array.isArray(parsed) ? parsed.filter((slug): slug is string => typeof slug === "string") : [];
     return cachedFollowed;
   } catch {
     return cachedFollowed;
@@ -49,10 +51,17 @@ export function subscribeFollowedArtists(callback: () => void): () => void {
   };
 }
 
+export async function registeredProfiles(slugs: string[]): Promise<Record<string, StudioProfile>> {
+  const params = new URLSearchParams({ artistSlugs: slugs.join(","), profilesOnly: "1" });
+  const response = await fetch(`/api/wishlist-products?${params}`);
+  if (!response.ok) throw new Error("Failed to load studio profiles");
+  return (await response.json()).studioProfiles;
+}
+
 /**
  * Lossless Auto-Merge on Login:
  * Fetches user's followed studios from Supabase, merges with local items,
- * upserts any new local items back to Supabase, and updates localStorage.
+ * syncs registered studios and leaves older unmatched preferences in localStorage.
  */
 export async function syncFollowedArtistsWithSupabase(userId: string, isCurrent: () => boolean = () => true): Promise<string[]> {
   if (typeof window === "undefined" || !userId) return getFollowedArtists();
@@ -82,33 +91,36 @@ export async function syncFollowedArtistsWithSupabase(userId: string, isCurrent:
     // 2. Current local items
     const localList = getFollowedArtists().map((s) => s.toLowerCase());
 
-    // 3. Union (Merge)
-    const merged = Array.from(new Set([...localList, ...remoteSlugs]));
-
-    // 4. If there were local items missing in remote, upsert them
-    const missingInRemote = localList.filter((s) => !remoteSlugs.includes(s));
-    if (missingInRemote.length > 0) {
-      const { getArtistBySlug } = await import("@/lib/artists");
-      const rowsToInsert = missingInRemote.map((slug) => {
-        const profile = getArtistBySlug(slug);
-        return {
+    // Only the public directory can identify a studio. Keep legacy preferences
+    // locally so an unavailable or renamed account never causes data loss.
+    const remote = new Set(remoteSlugs);
+    const missing = [...new Set(localList.filter(slug => !remote.has(slug)))];
+    if (missing.length) {
+      const profiles = await registeredProfiles(missing).catch(() => null);
+      if (!isCurrent()) return getFollowedArtists();
+      const current = new Set(getFollowedArtists());
+      const rows = missing.flatMap(slug => {
+        if (!profiles || !Object.hasOwn(profiles, slug) || !current.has(slug)) return [];
+        return [{
           user_id: userId,
           artist_slug: slug,
-          artist_name: profile?.name || slug,
+          artist_name: profiles[slug].name,
           notify_drops: true,
           status: "active" as const,
           unfollowed_at: null,
           updated_at: new Date().toISOString(),
-        };
+        }];
       });
-      await supabase.from("customer_followed_artists").upsert(rowsToInsert, {
-        onConflict: "user_id,artist_slug",
-      });
+      if (rows.length) {
+        await supabase.from("customer_followed_artists").upsert(rows, {
+          onConflict: "user_id,artist_slug",
+        });
+      }
     }
 
     if (!isCurrent()) return getFollowedArtists();
 
-    // 5. Update localStorage and cache
+    const merged = Array.from(new Set([...getFollowedArtists(), ...remoteSlugs]));
     const rawUpdated = JSON.stringify(merged);
     localStorage.setItem(ARTIST_FOLLOW_STORAGE_KEY, rawUpdated);
     cachedFollowedRaw = rawUpdated;

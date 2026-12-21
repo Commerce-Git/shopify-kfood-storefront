@@ -23,7 +23,7 @@ interface BroadcastBody {
 
 interface ShopifyCustomerNode {
   id: string;
-  email: string;
+  defaultEmailAddress: { emailAddress: string; marketingState: string } | null;
   displayName: string;
   firstName: string | null;
   tags: string[];
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
             edges {
               node {
                 id
-                email
+                defaultEmailAddress { emailAddress marketingState }
                 displayName
                 firstName
                 tags
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
       const edges = searchResult?.data?.customers?.edges || [];
       shopifyFollowers = edges
         .map((e: { node: ShopifyCustomerNode }) => e.node)
-        .filter((c: ShopifyCustomerNode) => c?.email && c.email.includes("@"));
+        .filter((c: ShopifyCustomerNode) => c?.defaultEmailAddress?.marketingState === "SUBSCRIBED");
     } catch (queryErr) {
       console.warn("[Broadcast] Shopify customer query error:", queryErr);
     }
@@ -151,8 +151,8 @@ export async function POST(request: Request) {
 
     // 3.2. Merge Shopify customers
     for (const sc of shopifyFollowers) {
-      if (!sc.email || !sc.email.includes("@")) continue;
-      const cleanEmail = sc.email.trim().toLowerCase();
+      const cleanEmail = sc.defaultEmailAddress?.emailAddress?.trim().toLowerCase();
+      if (!cleanEmail?.includes("@")) continue;
       const existing = followersMap.get(cleanEmail);
       if (existing) {
         existing.source = "both";

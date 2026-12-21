@@ -14,7 +14,7 @@ interface UseCartCheckoutProps {
   appliedCoupon: string | null;
   confirmPrices: (signal: AbortSignal, expected: CartItem[]) => Promise<boolean>;
   refreshPrices: () => void;
-  backupToStorageOnly: (variantIds: string[]) => void;
+  backupToStorageOnly: (expected: CartItem[]) => void;
 }
 
 export function useCartCheckout({
@@ -23,20 +23,21 @@ export function useCartCheckout({
   backupToStorageOnly, confirmPrices, refreshPrices,
 }: UseCartCheckoutProps) {
   const { country } = useMarket();
-  const inFlight = useRef(false);
+  const inFlight = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const resume = () => { inFlight.current = false; setLoading(false); setIsRedirecting(false); };
+    const resume = () => { inFlight.current?.abort(); inFlight.current = null; setLoading(false); setIsRedirecting(false); };
     window.addEventListener('pageshow', resume);
-    return () => window.removeEventListener('pageshow', resume);
-  }, []);
+    return () => { inFlight.current?.abort(); window.removeEventListener('pageshow', resume); };
+  }, [country]);
 
   const handleCheckout = async () => {
     if (!country || !isStoreLive() || items.length === 0 || inFlight.current) return;
-    inFlight.current = true;
+    const request = new AbortController();
+    inFlight.current = request;
     let redirected = false;
 
     setLoading(true);
@@ -44,7 +45,7 @@ export function useCartCheckout({
 
     try {
       // The bag shows the specific price, quantity or availability notice and how to recover.
-      if (!await confirmPrices(AbortSignal.timeout(15000), items)) return;
+      if (!await confirmPrices(AbortSignal.any([request.signal, AbortSignal.timeout(15000)]), items)) return;
       const lines = items.map((item) => ({
         merchandiseId: item.variantId,
         quantity: item.quantity,
@@ -53,23 +54,22 @@ export function useCartCheckout({
       const data = await storefrontFetch<CheckoutResponse>(CREATE_CART, {
         lines, country,
         discountCodes: appliedCoupon ? [appliedCoupon] : undefined,
-      }, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+      }, { cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(20000)]) });
 
+      if (request.signal.aborted) return;
       const destination = checkoutDestination(data, items, appliedCoupon);
-      // Show redirect overlay before redirecting
+      backupToStorageOnly(items);
       setIsRedirecting(true);
-
-      // Backup to localStorage for abandonment recovery
-      backupToStorageOnly(items.map((i) => i.variantId));
 
       window.location.assign(destination);
       redirected = true;
     } catch (err) {
+      if (request.signal.aborted) return;
       if (err instanceof CartChangedError) refreshPrices();
       setError(checkoutErrorMessage(err));
       setIsRedirecting(false);
     } finally {
-      if (!redirected) { inFlight.current = false; setLoading(false); }
+      if (!redirected && inFlight.current === request) { inFlight.current = null; setLoading(false); }
     }
   };
 

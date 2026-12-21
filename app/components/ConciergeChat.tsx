@@ -856,7 +856,10 @@ export default function ConciergeChat() {
                             rel="noreferrer"
                             className="block overflow-hidden rounded-lg group"
                           >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- Private chat photos use short-lived URLs and their native aspect ratio. */}
                             <img
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
                               src={detectedImageUrl}
                               alt="Conversation photo"
                               onError={() => setFailedImages((prev) => ({ ...prev, [detectedImageUrl]: true }))}

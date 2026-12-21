@@ -36,7 +36,7 @@ export default function InquiryThumbnail({ imageUrl, savedHandle, isProduct }: {
   const src = useSnapshot ? snapshot : catalogUrl;
   const className = "h-12 w-12 shrink-0 rounded-lg border border-zinc-200 object-cover";
   if (!src) return isProduct ? <Image src="/assets/blank_seoul_symbol.png" alt="" width={48} height={48} className={className} /> : null;
-  return <img src={src} alt="" referrerPolicy="no-referrer" width={48} height={48}
+  return <Image unoptimized src={src} alt="" referrerPolicy="no-referrer" width={48} height={48}
     onError={() => useSnapshot ? setSnapshotFailed(true) : setCatalogUrl(null)}
     className={className} />;
 }

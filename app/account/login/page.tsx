@@ -34,7 +34,7 @@ function LoginContent() {
           <h1 className="text-2xl font-bold mb-4" style={{ fontFamily: "var(--font-heading)" }}>You are already logged in</h1>
           <button
             onClick={() => {
-              window.location.href = "/account";
+              router.replace("/account");
             }}
             className="inline-block py-3 px-8 bg-gradient-to-r from-orange-500 to-red-500 text-white font-semibold rounded-xl hover:from-orange-600 hover:to-red-600 transition-all shadow-lg shadow-orange-500/25 cursor-pointer"
           >

@@ -207,7 +207,15 @@ test("Product page JSON-LD schema does not contain store-wide aggregateRating or
     variants: { edges: [{ node: { id: "gid://shopify/ProductVariant/100", title: "Default", image: null, compareAtPrice: null, selectedOptions: [], availableForSale: true, price: { amount: "280.00", currencyCode: "USD" } } }] },
   } satisfies ShopifyProduct;
 
-  const { jsonLd } = productSchema(mockProduct, 'NL', 'https://blankseoul.com');
+  const id = mockProduct.variants.edges[0].node.id;
+  const { jsonLd } = productSchema(mockProduct, 'NL', 'https://blankseoul.com', { [id]: { id, amount: '280.00', maxQuantity: 3 } });
+  assert.ok(jsonLd.offers);
+  const pending = productSchema(mockProduct, 'NL', 'https://blankseoul.com', { [id]: { id, reason: 'PRICE_PENDING' } });
+  assert.equal(pending.jsonLd.offers, undefined);
+  const sold = productSchema(mockProduct, 'NL', 'https://blankseoul.com', {
+    [id]: { id, amount: '280.00', maxQuantity: 0, reason: 'SOLD_OUT' },
+  });
+  assert.equal(sold.jsonLd.offers?.availability, 'https://schema.org/OutOfStock');
   assert.equal(jsonLd.url, 'https://blankseoul.com/nl/product/moon-jar');
   assert.equal(jsonLd.offers.url, jsonLd.url);
   assert.equal(jsonLd.sku, undefined, 'do not substitute a Shopify GID for a missing SKU');

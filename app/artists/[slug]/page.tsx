@@ -4,20 +4,49 @@ import Image from "next/image";
 import Link from "next/link";
 import ProductLink from "@/app/components/ProductLink";
 import type { Metadata } from "next";
-import { getAllProducts } from "@/lib/shopify/api";
-import { getEnrichedArtistBySlug, getEnrichedArtistsWithProducts, getArtistSlug } from "@/lib/artists";
-import type { ShopifyProduct } from "@/lib/shopify/types";
+import { notFound } from 'next/navigation';
+import { artistDirectory } from '@/lib/artist-directory';
+import { findStudio } from '@/lib/artists';
+import { Suspense } from 'react';
+import { unstable_cache } from 'next/cache';
+import { artistWorks, countArtistWorks } from '@/lib/shopify/artist-products';
+import { SHOPIFY_API_VERSION } from '@/lib/shopify/version';
+import { SHOPIFY_CATALOG_CACHE_TAG } from '@/lib/shopify/cache';
+import ArtistUnavailable from '../ArtistUnavailable';
 import WishlistHeartOverlay from "@/app/components/WishlistHeartOverlay";
 import ArtistFollowButton from "@/app/components/ArtistFollowButton";
 import ConciergeTriggerButton from "@/app/components/ConciergeTriggerButton";
 
+// Resolve the optional counter on use so a module refresh cannot break page initialization.
+const cachedWorkCount = unstable_cache(
+  async (country: string, vendors: string[]) => countArtistWorks(country, vendors),
+  ['studio-work-count-v1', SHOPIFY_API_VERSION, process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN || ''],
+  { revalidate: 60, tags: [SHOPIFY_CATALOG_CACHE_TAG] },
+);
+
+async function WorkCount({ country, vendors, minimum }: {
+  country: string; vendors: string[]; minimum: number;
+}) {
+  try {
+    const total = await cachedWorkCount(country, vendors);
+    if (total >= minimum && total > 0) return ` (${total.toLocaleString('en-US')})`;
+  } catch (error) {
+    console.error('[artist-works] Could not count studio products', error);
+  }
+  return null;
+}
+
 interface ArtistPageProps {
+  searchParams: Promise<{ after?: string }>;
   params: Promise<{ slug: string }>;
 }
 
 export async function generateMetadata({ params }: ArtistPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const artist = await getEnrichedArtistBySlug(slug);
+  const market = await requestMarket();
+  const studios = market && await artistDirectory();
+  const artist = studios && findStudio(studios, slug)?.profile;
+  if (!artist) return { title: 'Makers & Brands | Blank Seoul' };
   const displayName = artist.name || artist.nameEn;
 
   return {
@@ -31,37 +60,21 @@ export async function generateMetadata({ params }: ArtistPageProps): Promise<Met
   };
 }
 
-export default async function ArtistPage({ params }: ArtistPageProps) {
-  const { slug } = await params;
-  const normalizedSlug = slug.toLowerCase();
-
-  // Fetch all live products from Shopify
-  const market = await requestMarket();
+export default async function ArtistPage({ params, searchParams }: ArtistPageProps) {
+  const [{ slug }, query, market] = await Promise.all([params, searchParams, requestMarket()]);
   if (!market) return <MarketUnavailable />;
-  const allProducts = await getAllProducts(100, market.country);
-  const allArtists = await getEnrichedArtistsWithProducts(allProducts);
-
-  // Find exact vendor name from live Shopify products or ateliers list
-  const liveMatch = allArtists.find((a) => a.profile.slug === normalizedSlug);
-  const liveVendor = liveMatch?.profile.name;
-  const artist = await getEnrichedArtistBySlug(normalizedSlug, liveVendor);
-  if (liveVendor) {
-    artist.name = liveVendor;
-  }
-
-  // Filter products by this artist
-  const artistProducts = allProducts.filter((p: ShopifyProduct) => {
-    const productSlug = getArtistSlug(p.vendor || "");
-    return (
-      productSlug === slug.toLowerCase() ||
-      (p.vendor && p.vendor.trim().toLowerCase() === artist.name.trim().toLowerCase())
-    );
+  const studios = await artistDirectory();
+  if (!studios) return <ArtistUnavailable />;
+  const studio = findStudio(studios, slug);
+  if (!studio) notFound();
+  const artist = studio.profile;
+  const after = typeof query.after === 'string' ? query.after.slice(0, 2000) || null : null;
+  const page = await artistWorks(market.country, studio.vendors, after).catch(error => {
+    console.error('[artist-works] Could not load products', error);
+    return null;
   });
-
-  // Other ateliers to explore (excluding current)
-  const otherAteliers = allArtists
-    .filter((a) => a.profile.slug !== artist.slug)
-    .map((a) => a.profile);
+  const artistProducts = page?.products ?? [];
+  const otherAteliers = studios.studios.filter(item => item !== studio).map(item => item.profile);
 
   return (
     <div className="flex-1 bg-[#FBF9F5] text-[#18181B] pb-20">
@@ -92,25 +105,18 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
                 fill
                 sizes="(max-width: 640px) 112px, 144px"
                 className="object-cover"
-                priority
+                loading="eager"
               />
             </div>
           </div>
 
-          {/* Artist Studio Name (Shopify Vendor SSOT) */}
+          {/* Registered studio name */}
           <h1
             className="text-2xl sm:text-4xl font-extrabold text-[#18181B] tracking-tight mt-5"
             style={{ fontFamily: "var(--font-heading)" }}
           >
             {artist.name || artist.nameEn}
           </h1>
-
-          {/* Works Count Badge & Follow Button */}
-          <div className="mt-3 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <span className="inline-block px-4 py-2 rounded-full text-xs font-bold text-[#C25E38] bg-white border border-[#E8DFC8] shadow-2xs">
-              {artistProducts.length} {artistProducts.length === 1 ? "Studio Work" : "Studio Works"} Available
-            </span>
-          </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <ArtistFollowButton
@@ -136,23 +142,28 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
             className="text-lg sm:text-xl font-extrabold text-[#18181B] tracking-tight"
             style={{ fontFamily: "var(--font-heading)" }}
           >
-            Studio Works
+            Studio Works{page && artistProducts.length > 0 && (!after && !page.next ? (
+              ` (${artistProducts.length})`
+            ) : (
+              <Suspense fallback={null}>
+                <WorkCount country={market.country} vendors={studio.vendors}
+                  minimum={artistProducts.length + (page.next ? 1 : 0)} />
+              </Suspense>
+            ))}
           </h2>
-          <span className="text-xs font-semibold text-[#6B7280]">
-            {artistProducts.length} {artistProducts.length === 1 ? "Item" : "Items"}
-          </span>
         </div>
 
-        {artistProducts.length === 0 ? (
+        {!page ? <ArtistUnavailable /> : artistProducts.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-[#E8DFC8]">
             <p className="text-base font-bold text-[#18181B]">
-              New creations are currently in progress at the studio.
+              No works to show {after ? "on this page" : "for your shipping destination"}.
             </p>
             <p className="text-xs text-[#6B7280] mt-1">
               Please check back soon or explore our other verified Korean studios.
             </p>
             <Link
               href="/collections"
+              prefetch={false}
               className="inline-block mt-4 px-6 py-2.5 rounded-full bg-[#18181B] text-white font-bold text-xs hover:bg-[#C25E38] transition-colors"
             >
               Explore All Collections →
@@ -160,7 +171,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
-            {artistProducts.map((product: ShopifyProduct) => {
+            {artistProducts.map((product) => {
               const image = product.images?.edges?.[0]?.node?.url || "/assets/blank_seoul_symbol.png";
               const price = product.variants?.edges?.[0]?.node?.price?.amount;
               const compareAtPrice = product.variants?.edges?.[0]?.node?.compareAtPrice?.amount;
@@ -174,7 +185,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
                   <div className="relative aspect-square rounded-2xl overflow-hidden bg-[#F5F0E6] border border-[#E8DFC8] shadow-2xs group-hover:shadow-md transition-all">
                     <ProductLink
                       handle={product.handle}
-                      className="block w-full h-full"
+                      className="relative block w-full h-full"
                     >
                       <Image
                         src={image}
@@ -216,6 +227,12 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
             })}
           </div>
         )}
+        {(after || page?.next) && (
+          <nav aria-label="Studio products" className="flex justify-center gap-6 py-6 font-semibold underline">
+            {after && <Link prefetch={false} href={`/artists/${slug}`}>First page</Link>}
+            {page?.next && <Link prefetch={false} href={{ pathname: `/artists/${slug}`, query: { after: page.next } }}>Next products →</Link>}
+          </nav>
+        )}
       </section>
 
       {/* 4. Explore Other Verified Ateliers */}
@@ -243,6 +260,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
               <Link
                 key={other.slug}
                 href={`/artists/${other.slug}`}
+                prefetch={false}
                 className="group flex flex-col items-center text-center p-3 rounded-2xl hover:bg-white hover:shadow-md transition-all border border-transparent hover:border-[#E8DFC8]"
               >
                 <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-[#E8DFC8] group-hover:border-[#C25E38] p-1 bg-white shadow-2xs transition-all">
