@@ -5,8 +5,9 @@
  */
 
 import type { StudioProfile } from "./artists";
+import { ARTIST_FOLLOW_STORAGE_KEY } from "./security/account-storage";
 
-export const ARTIST_FOLLOW_STORAGE_KEY = "blank_seoul_followed_artists";
+export { ARTIST_FOLLOW_STORAGE_KEY };
 
 let cachedFollowedRaw: string | null = null;
 let cachedFollowed: string[] = [];

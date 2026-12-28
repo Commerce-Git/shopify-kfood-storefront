@@ -1,5 +1,7 @@
 # M04 구매 경험 운영 지도 (Storefront Operations Map)
 
+**상품 코드** — 상품 상세의 `Product code`는 선택한 Shopify 옵션의 SKU를 표시한다. 선택 조합이 존재하지 않거나 SKU가 비어 있으면 표시하지 않는다. 발급 규칙은 어드민의 `doc/Product_Options_Handover_Guide.md`에서 관리한다.
+
 **2026-12-17 상품과 구매 조건** — [구매 검사 결과](../technical/integration-review.md#구현-및-검증-결과)와 [배송 국가·가격 조회](../technical/cache-architecture.md#배송-국가와-구매-가격)에 최신 구현을 정리했다.
 
 **구매·주문 연결 검증(2026-11-06)** 구매·계정의 최신 구현/실행 결과와 Admin 연결 판정은 [구매 원본](../technical/integration-review.md#order-lifecycle-verification)을 따른다. 아래 9월 기준 지도는 담당 화면·모듈 탐색용이며 과거 코드 설명/미검증 항목을 현재 상태로 사용하지 않는다. 실제 개발 게이트웨이 결제 #1015는 후속 확인됐지만, 이번 로컬 연결 시험을 운영 전체 인수로 해석하지 않는다.
@@ -211,10 +213,13 @@ flowchart TD
    - 근거: [lib/shopify/api.ts#L122](../../lib/shopify/api.ts#L122) `catch (error) { return []; }`.
    - 영향: API 토큰 만료나 Shopify 장애 시 전체 사이트가 조용히 "준비 중/상품 없음" 빈 화면으로 렌더링되어 ISR 캐시로 고착화될 위험.
    - 제안: 카탈로그 페치 실패 시 정적 빈 배열 대신 Sentry/에러 로그 전송 및 Next.js 에러 바운더리 활성화, ISR 재시도 설정 보완. **[제안]**
-3. **작가 이름·slug 결합과 상품 없는 DB 작가 노출**:
-   - 근거: [lib/artists.ts#L25-L51](../../lib/artists.ts#L25-L51) `VENDOR_TO_SLUG_MAP` 정적 하드코딩. [lib/artists.ts#L195-L231](../../lib/artists.ts#L195-L231)에서 Supabase `artist_accounts` 조회 시 승인 상태 필터를 읽지 않으며, 상품이 0개(`worksCount: 0`)인 DB 작가 계정도 목록에 무조건 추가함. **[확인한 코드 사실]**
-   - 영향: 등록 작품이 0개인 DB 작가가 `/artists` 디렉터리에 그대로 노출되어 상세 진입 시 빈 작품 목록이 표시됨 (작가 승인 상태는 조회 코드상 미확인). 또한 작가 개명 시 `VENDOR_TO_SLUG_MAP` 불일치로 매핑이 단절될 위험 존재.
-   - 제안: `worksCount > 0`인 작가만 공개 디렉터리에 노출하는 필터링 조건 추가 및 DB 불변 식별자 연동. **[제안]** (주의: 상품 없는 작가의 공개 여부는 정책 및 인접 여정에 영향이 있는 제안이며, 확정된 변경 규칙이 아님 — Q03 **[정책 미결정]**).
+3. **작가 공개 범위와 이름 기반 식별**
+   - [공통 작가 목록](../../lib/artists.ts)의 `groupStudios`는 캐시된 프로필을 읽은 뒤 한글명·영문명에 관리자 모드가 표시된 행과 내부 선택값 `__ALL__`을 제외한다. 홈·목록·상세·팔로우·판매자 연결에 같은 기준을 적용한다. 공개 상품이 없는 일반 작가는 유지한다.
+   - 2026-12-22 정리 전 TEST DB에서 관리자 항목도 활성·승인 상태였다. 로컬 Chrome 데스크톱·모바일 화면에서 홈과 목록에 관리자가 표시되지 않고 기존 상세 주소는 404를 반환했다. [회귀 테스트](../../tests/unit/artist-directory.test.ts)는 영문 별칭과 판매자 연결도 검사한다.
+   - **2026-12-22 공개 기준 검토** — 정리 전 TEST DB 5건 중 활성·승인 계정은 4건이었다. 이 중 1건은 관리자 항목이고 나머지 3건 중 2건은 테스트용 코드 접두사가 있었다. [일반 가입](../../../blank-seoul-admin/app/api/artist/request-review/route.ts)과 [관리자 생성·자동 발급](../../../blank-seoul-admin/app/api/artist/create-account/route.ts)에서 모두 활성·승인 상태를 저장할 수 있다. [관리자 권한 확인](../../../blank-seoul-admin/lib/security/artistAuth.ts)은 별도 경로다. 이름과 인증 코드 접두사는 장기적인 공개 기준으로 사용하지 않는다.
+   - **관리자 항목의 출처** — TEST 행의 생성일은 2026-08-20이다. Admin 저장소에서 당시 계정 생성과 연락 상태 변경 경로가 작가명을 저장할 수 있었지만 실제 생성 요청은 확인되지 않았다. 현재 상품 기반 자동 발급은 2026-09-14 커밋 `e0e8920c`에서 추가됐고 당시부터 관리자 모드 명칭을 건너뛴다.
+   - **2026-12-22 개발 적용** — [본사 상품 관리와 작가별 편집](../../../blank-seoul-admin/doc/workflows/MANAGE_CATALOG.md#작가별-상품-편집)을 분리하고 [TEST 내부 표시 행 1건을 정리](../../../blank-seoul-admin/doc/architecture/DATABASE_REVIEW_20261222.md#test-정리-결과와-복구)했다. 정리 후 TEST 프로필 4개가 목록과 상세 주소에 연결됐다. 로컬 Chrome 1,365px·390px에서 홈과 목록은 각각 작가 링크 4개를 표시했고 이전 관리자 주소는 404를 반환했다. 기존 캐시와 잘못된 입력에 대비해 내부 명칭 제외를 유지한다.
+   - 일반 작가의 활성·승인 상태별 공개 범위는 별도 결정 사항이다. 이번 변경에서 공개 설정 컬럼을 추가하거나 다른 작가를 제외하지 않았다.
 4. **장바구니 백업·복원 경로의 결제 완료 인지 결핍**:
    - 근거: [app/cart/_hooks/useCartCheckout.ts#L65](../../app/cart/_hooks/useCartCheckout.ts#L65) 리다이렉트 시 무조건 카트 삭제 후 백업 저장. 완료 콜백 없음.
    - 영향: 결제 완료 고객이 장바구니 재방문 시 결제 상품 복원 유도 혼선.

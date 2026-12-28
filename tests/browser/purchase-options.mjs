@@ -97,7 +97,7 @@ export async function checkPurchaseOptions({ check, browser, variants, output, s
       setScenario('');
     });
     await check('Wishlist checks only on click, deduplicates double clicks and explains the omitted sold-out option', async () => {
-      await page.evaluate(list => localStorage.setItem('blank_seoul_wishlist', JSON.stringify(list)), products.map(p => p.handle));
+      await page.evaluate(list => localStorage.setItem('blank_seoul_wishlist:v2', JSON.stringify(list)), products.map(p => p.handle));
       await visit('/wishlist');
       assert.equal(checks.length, 0);
       await addAll.evaluate(el => { el.click(); el.click(); });

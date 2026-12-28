@@ -145,11 +145,18 @@ export interface ArtistDirectory {
   byVendor: Map<string, Studio>;
 }
 
+// Admin's all-products selector can also be an active, approved artist_accounts row.
+function isAdminSelector(name: string | null) {
+  const value = name?.normalize('NFKC').trim() ?? '';
+  return /^__ALL__$/i.test(value) || /관리자[\s_-]*모드/.test(value);
+}
+
 // Only an account creates a public studio. A URL alias is not proof of a vendor match.
 export function groupStudios(accounts: ArtistAccount[]): ArtistDirectory {
   const bySlug = new Map<string, Studio>();
   const byVendor = new Map<string, Studio>();
   for (const row of accounts) {
+    if (isAdminSelector(row.artist_name) || isAdminSelector(row.artist_name_en)) continue;
     const name = row.artist_name?.trim() || row.artist_name_en?.trim();
     if (!name) continue;
     const slug = getArtistSlug(name);

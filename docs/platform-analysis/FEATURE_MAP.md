@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | M01 계정·권한 | 고객 로그인·계정, 작가 인증, 운영자 로그인, 물류 세션 | F `app/account`, `app/auth/callback`, `lib/security/orderOwnership.ts`; A `proxy.ts`, `lib/security/*`, `lib/3pl/auth.ts` | 공통 가드와 대표 API·단위 시험 확인. 모든 엔드포인트·실제 RLS 격리는 미검증 |
 | M02 작가·계약 | 가입·프로필·주소·은행/사업자 확인·이름 변경 | A `app/artist/join`, `app/api/artist/profile`, `verify-business`, `verify-bank-account`, `request-rename`, `lib/services/artistCascadeSync.ts` | 기능 목록화. 작가명 변경 시 거래·송장 식별자 영향, 탈퇴 후 거래 보존 추가 검토 |
-| M03 상품·판매량 | 작가 상품 등록·옵션·재고 수정, 운영 승인·게시·분류·소싱·조달 | A `app/api/artist/products/*`, `artist/inventory/bulk`, `manage/approve-product`, `shopify/sync-*`, `lib/queue/*`, `lib/pricing/*`; `app/procurement`, `app/vendor/[token]` | 재고 수정·동기화 경로 확인. 소싱/조달은 별도 하위 업무로 분리해 후속 심화 필요 |
+| M03 상품·판매량 | 작가 상품 등록·옵션·판매 수량 수정, 운영 승인·게시·분류·소싱 | A `app/api/artist/products/*`, `artist/inventory/bulk`, `manage/approve-product`, `shopify/sync-*`, `lib/queue/*`, `lib/pricing/*` | [판매 수량·창고 재고 운영 기준](../../../blank-seoul-admin/doc/inventory_operation_policy.md) |
 | M04 구매 경험 | 홈·작가·컬렉션·상품 상세·장바구니·Shopify 결제 연결 | F `app/page.tsx`, `app/artists`, `app/collections`, `app/product`, `app/cart`, `lib/shopify/api.ts`, `lib/shopify/storefront.ts` | 카탈로그 페이지네이션 단위 시험 확인. 브라우저 실제 구매·다국가/모바일 흐름 미검증 |
 | M05 주문·조건 | 고객 주문 조회, 작가 수주·확인·발송 예정일·발송, 운영 주문 관리 | F `app/api/orders`, `track-order`; A `shopify/webhook/orders`, `artist/orders`, `admin/orders`, `lib/pipeline/modules/order-collector` | 수신·스냅샷·조회·상태 변경 조사. 두 종류 주문 레코드와 재수집 충돌 과제 |
 | M06 물류 입고 | 스캔·검수·격리·입고 취소·재고 실사·수불부 | A `app/3pl/dashboard`, `api/3pl/inbound-sku`, `inventory`, `ledger`, `lib/3pl/inboundService.ts`, `lib/supabase/stock.ts` | 물류 SQL/RPC와 코드 조사. 주문별 누적 부분 입고·원자성 필요 |
@@ -19,9 +19,9 @@
 
 ## 기능 단위 등록부 — 2차 분석
 
-사용자 여정은 [USER_JOURNEYS](USER_JOURNEYS.md)의 B/A/L/O/S 단계와 연결한다. 아래 35개 항목은 관리 목적의 기능 묶음이다. 각 묶음 안의 모든 API를 감사했거나 코드를 독립 모듈로 추출했다는 뜻은 아니다. API만 확인한 경로는 실제 화면 사용으로 확대하지 않았다.
+사용자 여정은 [USER_JOURNEYS](USER_JOURNEYS.md)의 B/A/L/O 단계와 연결한다. 아래 35개 항목은 관리 목적의 기능 묶음이다. 각 묶음 안의 모든 API를 감사했거나 코드를 독립 모듈로 추출했다는 뜻은 아니다. API만 확인한 경로는 실제 화면 사용으로 확대하지 않았다.
 
-**현재 사업 범위(D016):** 한국 제조 상품을 우선하고 K-Food는 보류한다. M07-F003의 식품 전용 PN 처리 등은 현재 출시 필수 여부를 별도로 표시할 대상이며, 공통 주문 분할·배송·통관 처리는 현재 상품에 필요한 범위를 검토한다. M03-F004의 벤더 발주도 K-Food 전용이라고 단정하지 않고 실제 상품 적용 범위를 확인한다. 아래 표는 존재하는 코드의 목록을 보존한다.
+**현재 사업 범위(D016):** 한국 제조 상품을 우선하고 K-Food는 보류한다. M07-F003의 식품 전용 PN 처리 등은 현재 출시 필수 여부를 별도로 표시할 대상이며, 공통 주문 분할·배송·통관 처리는 현재 상품에 필요한 범위를 검토한다. 종료된 기능은 이전 분석과 대조할 수 있도록 식별자를 유지한다.
 
 ### M01–M04: 접근·입점·상품·구매
 
@@ -36,7 +36,7 @@
 | M03-F001 | 상품 초안·옵션·이미지 — A03 | A [상품 wizard](../../../blank-seoul-admin/app/artist/dashboard/components/ProductWizardModal.tsx), [register](../../../blank-seoul-admin/app/api/artist/products/register/route.ts), [upload](../../../blank-seoul-admin/app/api/artist/upload/route.ts) | `master_products`/Storage 작성 경로. 단일/일괄 수정·동시 저장·파일 정리 확인 필요 |
 | M03-F002 | 검수·분류·게시 — A04/O02 | A [submit](../../../blank-seoul-admin/app/api/artist/products/submit/route.ts) → [approve](../../../blank-seoul-admin/app/api/manage/approve-product/route.ts), [게시 hook](../../../blank-seoul-admin/app/manage/hooks/useShopifyPush.ts) → [publishProduct](../../../blank-seoul-admin/lib/shopify/publishProduct.ts) | 정산 정보 선행 조건과 승인/반려 확인; 승인·게시·실제 판매 가능 상태 대조 필요 |
 | M03-F003 | 작가 가격·판매량 변경 — A05/B02/O02 | A [products hook](../../../blank-seoul-admin/app/artist/dashboard/hooks/useArtistProducts.ts) → [update](../../../blank-seoul-admin/app/api/artist/update/route.ts)/[inventory bulk](../../../blank-seoul-admin/app/api/artist/inventory/bulk/route.ts); F [stock](../../app/api/stock/route.ts) | 버전 검사·큐·외부 재고 조회 경로. 수량 책임 Q05/단가 효력 Q06 |
-| M03-F004 | 소싱·발주·공급업체 — O06/S01 | A [procurement](../../../blank-seoul-admin/app/procurement/page.tsx) → [PO API](../../../blank-seoul-admin/app/api/procurement/purchase-orders/route.ts) → [auto-order](../../../blank-seoul-admin/lib/procurement/auto-order.ts); [vendor](../../../blank-seoul-admin/app/vendor/[token]/page.tsx) | 독립 공급 모델 후보. Q04 확정 전 작가 판매량과 동일 개념으로 합치지 않음 |
+| M03-F004 | 외부 공급처 발주 · 종료 | 2026-12-23에 관리자 발주 화면과 공급처 포털, 전용 API를 제거했다. | [Q04 처리 결과](USER_JOURNEYS.md) |
 | M04-F001 | 작품·작가 탐색·조건 안내 — B01/B02 | F [home](../../app/page.tsx), [collections](../../app/collections/page.tsx), [상세](../../app/product/[handle]/page.tsx) → [catalog](../../lib/shopify/api.ts), [artists](../../lib/artists.ts) | 주요 읽기 연결 확인; 검색·국가별 조건·빈 목록·공개 범위는 세부 확인 필요 |
 | M04-F002 | 장바구니·결제 이동 — B05 | F [CartProvider](../../app/components/CartProvider.tsx) → [useCartCheckout](../../app/cart/_hooks/useCartCheckout.ts) → Shopify cartCreate | 로컬 저장·복원·preview/live 분기 확인. 결제 성공/실패·쿠폰·재고 경합은 통합 미검증 |
 
@@ -121,7 +121,7 @@ M01–M12는 업무 책임을 기준으로 한 관리 단위다. 한 모듈이 �
 | --- | --- | --- |
 | M01 | 공통 가드·대표 접근 경로·일부 단위 시험 | 역할×기능 접근표, 전체 API와 실제 RLS·Storage의 대응 |
 | M02 | 입점·프로필 관련 기능 목록 | 가입부터 승인·변경·탈퇴까지 여정, 개인정보·거래 보존 책임 |
-| M03 | 상품·판매량·동기화 주요 경로 | 등록→승인→게시→수정 전체 연결, 가격·옵션·조달 하위 기능 경계 |
+| M03 | 상품·판매량·동기화 주요 경로 | 등록→승인→게시→수정 전체 연결, 가격·옵션 하위 기능 경계 |
 | M04 | 페이지·API 목록과 카탈로그 일부 시험 | 탐색→장바구니→결제 여정, 품절·실패·모바일·접근성·전환 기준 |
 | M05 | 주문 수신·조회·조건 저장 핵심 경로 | 주문 생명주기, 구매 기준 사건, 양쪽 앱과 외부 주문의 책임 |
 | M06 | 입고·실물 재고 코드와 SQL 일부 | 검수·배정·입고 취소·실사 전체 수량 책임, 실제 DB 적용 대조 |

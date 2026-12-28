@@ -7,13 +7,14 @@ export interface StorefrontCustomer {
 
 export interface CancelRequest {
   id: string;
-  customer_id: string;
+  customer_id: string | null;
   customer_email: string;
   shopify_order_id: string;
   order_number: string;
   reason: string | null;
-  status: "pending" | "approved" | "rejected" | "completed";
-  requested_at: string;
+  status: "pending" | "approved" | "rejected" | "completed" | "failed"
+    | "review_required" | "refund_completed_cancel_pending";
+  requested_at: string | null;
   processed_at: string | null;
 }
 

@@ -4,7 +4,7 @@
  * and cross-component reactive events.
  */
 
-const WISHLIST_STORAGE_KEY = "blank_seoul_wishlist";
+import { WISHLIST_STORAGE_KEY } from "./security/account-storage";
 
 let cachedWishlistRaw: string | null = null;
 let cachedWishlist: string[] = [];

@@ -140,6 +140,95 @@ test('a pending claim stays pending without issuing a second refund', async () =
   assert.deepEqual(calls, ['ownership-read']);
 });
 
+async function cancelFixture(options: {
+  result?: object | Error;
+  claim?: object;
+  update?: object | Error;
+}) {
+  const { deps, calls } = fixture(buyer);
+  const patches: { status: string }[] = [];
+  const matches: [string, string][] = [];
+  const saved = { data: { id: 'request-a' }, error: null };
+  deps['@/lib/shopify/admin'] = {
+    ...deps['@/lib/shopify/admin'] as object,
+    async cancelOrder() {
+      calls.push('cancel-refund');
+      if (options.result instanceof Error) throw options.result;
+      return options.result ?? { success: true, status: 'completed' };
+    },
+  };
+  deps['@/lib/supabase/admin'] = { supabaseAdmin: { from: (table: string) => {
+    assert.equal(table, 'storefront_cancel_requests');
+    let write = false;
+    const query = {
+      insert(row: { status: string }) { assert.equal(row.status, 'pending'); calls.push('insert'); return query; },
+      update(row: { status: string }) { patches.push(row); write = true; return query; },
+      eq(key: string, value: string) { matches.push([key, value]); return query; },
+      select(fields: string) { assert.equal(fields, 'id'); return query; },
+      async single() {
+        if (!write) return options.claim ?? saved;
+        calls.push('save');
+        if (options.update instanceof Error) throw options.update;
+        return options.update ?? saved;
+      },
+    };
+    return query;
+  } } };
+  const res = await load('app/api/cancel-order/route.ts', deps).POST(post({ shopify_order_id: 'gid://shopify/Order/1' }));
+  return { calls, patches, matches, status: res.status, body: await res.json() };
+}
+
+test('a cancellation must own a pending request before attempting a refund', async () => {
+  for (const [claim, code] of [
+    [{ error: { code: '23505' } }, 202], [{ error: { code: 'PT403' } }, 403],
+    [{ error: { code: '23503' } }, 500], [{ data: null }, 500], [{ data: { id: '' } }, 500],
+  ] as const) {
+    const response = await cancelFixture({ claim });
+    assert.equal(response.status, code);
+    assert.deepEqual(response.calls, ['ownership-read', 'insert']);
+    assert.deepEqual(response.patches, []);
+  }
+});
+
+test('every outcome is written exactly once, scoped to the original pending claim', async () => {
+  for (const [result, expected, code] of [
+    [{ success: true, status: 'completed' }, 'approved', 200],
+    [{ success: false, error: 'private detail' }, 'failed', 500],
+    [{ success: false, status: 'failed' }, 'failed', 500],
+    [{ success: false, status: 'review_required' }, 'review_required', 202],
+    [{ success: false, status: 'refund_completed_cancel_pending' }, 'refund_completed_cancel_pending', 202],
+    [new Error('lost response'), 'review_required', 202],
+  ] as const) {
+    const { status, patches, matches, body, calls } = await cancelFixture({ result });
+    assert.equal(status, code);
+    assert.deepEqual(patches.map(p => p.status), [expected]);
+    assert.deepEqual(matches, [['id', 'request-a'], ['status', 'pending']]);
+    assert.deepEqual(calls, ['ownership-read', 'insert', 'cancel-refund', 'save',
+      ...(code === 200 ? ['discount-read', 'email'] : [])]);
+    if (code === 202) assert.equal(body.status, expected);
+    assert.doesNotMatch(JSON.stringify(body), /private detail|debug/);
+  }
+});
+
+test('an unconfirmed result never retries a refund or triggers a replacement or confirmation', async () => {
+  for (const update of [
+    { data: null, error: { code: '23514' } }, { data: null, error: null },
+    { data: { id: 'other' } }, new Error('disconnected'),
+  ]) {
+    for (const result of [
+      { success: true }, { success: false }, { success: false, status: 'review_required' },
+      { success: false, status: 'refund_completed_cancel_pending' },
+    ]) {
+      const response = await cancelFixture({ result, update });
+      assert.equal(response.status, 202);
+      assert.equal(response.body.success, false);
+      assert.equal(response.body.status, 'pending');
+      assert.deepEqual(response.calls, ['ownership-read', 'insert', 'cancel-refund', 'save']);
+      assert.equal(response.patches.length, 1);
+    }
+  }
+});
+
 test('confirmation timestamp alone cannot distinguish automatic confirmation from mailbox proof', () => {
   // This passing test records the limitation, NOT successful mailbox verification.
   assert.equal(ownership.verifyOrderLookupEmail(buyer, buyer.email).ok, true);

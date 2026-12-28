@@ -166,6 +166,33 @@ await check('Unregistered sellers keep their home, collection and search listing
     await context.clearCookies({name:'bs-market'});
   }
 });
+await check('Opening the storefront retires old lists without clearing the shopping bag', async () => {
+  const originalBag = await page.evaluate(variant => {
+    const original = localStorage.getItem('blank-seoul-cart');
+    localStorage.setItem('blank-seoul-cart', JSON.stringify([{
+      variantId: variant.id, productHandle: 'qa-pouch-2', title: 'Review Pouch 2',
+      variantTitle: variant.title, price: variant.price.amount, quantity: 2, image: null,
+    }]));
+    localStorage.setItem('blank_seoul_wishlist', '["qa-pouch-1"]');
+    localStorage.setItem('blank_seoul_followed_artists', '["qa-studio"]');
+    return original;
+  }, variants[0]);
+  await goto('/wishlist');
+  await page.waitForFunction(() =>
+    localStorage.getItem('blank_seoul_wishlist') === null &&
+    localStorage.getItem('blank_seoul_followed_artists') === null
+  );
+  const bag = await cart();
+  assert.equal(bag.length, 1);
+  assert.equal(bag[0].variantId, variants[0].id);
+  assert.equal(bag[0].quantity, 2);
+  assert.equal(await page.locator('a[href$="/product/qa-pouch-1"]').count(), 0);
+  await page.evaluate(original => {
+    if (original === null) localStorage.removeItem('blank-seoul-cart');
+    else localStorage.setItem('blank-seoul-cart', original);
+    window.dispatchEvent(new Event('storage'));
+  }, originalBag);
+});
 await check('An unregistered seller keeps a product, without a public profile or follow action',async()=>{
   await goto('/product/qa-other');
   await page.getByRole('heading',{name:'Other Studio Item'}).first().waitFor();
@@ -185,7 +212,7 @@ await check('An unregistered seller keeps a product, without a public profile or
   assert.equal((await saved.json()).products[0].artistSlug,null);
   const cart = await context.request.get(base+'/api/cart-companions?handles=qa-other',{headers:{cookie:'bs-market=NL'}});
   assert.deepEqual((await cart.json()).artistsToFollow,[]);
-  await page.evaluate(()=>localStorage.setItem('blank_seoul_followed_artists',JSON.stringify(['qa-studio','qa-studio-dev','empty-maker'])));
+  await page.evaluate(()=>localStorage.setItem('blank_seoul_followed_artists:v2',JSON.stringify(['qa-studio','qa-studio-dev','empty-maker'])));
   const start = fs.readFileSync(callsFile, 'utf8').length;
   await goto('/wishlist');
   await page.getByRole('button', {name:/Followed Studios\s*2/}).waitFor();
@@ -195,7 +222,7 @@ await check('An unregistered seller keeps a product, without a public profile or
   await page.getByRole('link',{name:'Visit QA Studio profile'}).waitFor();
   await page.getByRole('link',{name:'Visit Empty Maker profile'}).waitFor();
   assert.equal(await page.locator('a[href*="/artists/qa-studio-dev"]').count(),0);
-  await page.evaluate(()=>localStorage.removeItem('blank_seoul_followed_artists'));
+  await page.evaluate(()=>localStorage.removeItem('blank_seoul_followed_artists:v2'));
 });
 await check('An artist lookup failure shows a retry action and preserves the profile', async () => {
   await goto('/artists/qa-studio?after=test-outage');
@@ -472,9 +499,9 @@ await check('Header product suggestions support mobile, desktop, keyboard and fu
   }
   await page.setViewportSize({width:390, height:844});
 });
-await check('Unavailable option combination never adds first variant',async()=>{await goto('/product/qa-pouch-1');await page.getByRole('button',{name:'M',exact:true}).click();await page.getByRole('button',{name:'Red',exact:true}).click();await page.getByText('This option combination is unavailable.',{exact:false}).waitFor();assert.equal(await page.locator('#buy-now-button').count(),0);});
-await check('Available option add respects stock and stores selected price',async()=>{await page.getByRole('button',{name:'S',exact:true}).click();const add=page.locator('#buy-now-button');await add.waitFor();await page.waitForFunction(()=>!document.querySelector('#buy-now-button').disabled);await add.click();await page.getByRole('dialog').waitFor();assert.equal((await cart())[0].variantId,variants[2].id);assert.equal((await cart())[0].price,'42');assert.equal((await cart())[0].quantity,1);await page.keyboard.press('Escape');});
-await check('Sold-out variant cannot be added',async()=>{await page.getByRole('button',{name:'Green',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#buy-now-button')?.textContent.includes('Sold Out'));assert.equal(await page.locator('#buy-now-button').isDisabled(),true);});
+await check('Unavailable option combination never adds first variant',async()=>{await goto('/product/qa-pouch-1');await page.getByRole('button',{name:'M',exact:true}).click();await page.getByRole('button',{name:'Red',exact:true}).click();await page.getByText('This option combination is unavailable.',{exact:false}).waitFor();assert.equal(await page.getByText(/^Product code /).count(),0);assert.equal(await page.locator('#buy-now-button').count(),0);});
+await check('Available option add respects stock and stores selected price',async()=>{await page.getByRole('button',{name:'S',exact:true}).click();await page.getByText('Product code QA-103',{exact:true}).waitFor();const add=page.locator('#buy-now-button');await add.waitFor();await page.waitForFunction(()=>!document.querySelector('#buy-now-button').disabled);await add.click();await page.getByRole('dialog').waitFor();assert.equal((await cart())[0].variantId,variants[2].id);assert.equal((await cart())[0].price,'42');assert.equal((await cart())[0].quantity,1);await page.keyboard.press('Escape');});
+await check('Sold-out variant cannot be added',async()=>{await page.getByRole('button',{name:'Green',exact:true}).click();await page.getByText('Product code QA-104',{exact:true}).waitFor();assert.equal(await page.getByText('Product code QA-103',{exact:true}).count(),0);await page.waitForFunction(()=>document.querySelector('#buy-now-button')?.textContent.includes('Sold Out'));assert.equal(await page.locator('#buy-now-button').isDisabled(),true);});
 await check('Changing options preserves quantity until the buyer reduces it, including after a reload',async()=>{
   await goto('/cart');
   assert.equal(await mobileNav.count(),0);

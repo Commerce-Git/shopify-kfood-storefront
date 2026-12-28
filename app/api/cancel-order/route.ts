@@ -8,6 +8,7 @@ import {
   sendOrderCancellationEmail,
 } from "@/emails";
 import { generateUnsubscribeUrl } from "@/lib/unsubscribe";
+import type { CancelRequest } from "@/lib/supabase/types";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { verifyOrderLookupEmail } from "@/lib/security/orderOwnership";
 
@@ -139,6 +140,23 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
 
 // ---- 주문 취소 API ----
 
+type CancellationResult = Awaited<ReturnType<typeof cancelOrder>>;
+
+function cancellationOutcome(result: CancellationResult): Pick<CancelRequest, 'status'> & { reason?: string } {
+  if (result.status === 'review_required' || result.status === 'refund_completed_cancel_pending') {
+    return { status: result.status, reason: result.error };
+  }
+  if (result.success) return { status: 'approved' };
+  return { status: 'failed', reason: result.error || 'Shopify cancellation failed' };
+}
+
+function needsConfirmation(status: 'pending' | 'review_required' | 'refund_completed_cancel_pending') {
+  return NextResponse.json({
+    success: false, status,
+    error: 'Your cancellation needs confirmation. Please contact support. Do not submit another refund request.',
+  }, { status: 202 });
+}
+
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
@@ -210,73 +228,71 @@ export async function POST(request: Request) {
 
     if (dbError?.code === '23505') return NextResponse.json({ status: 'pending', message: 'Cancellation is already being processed.' }, { status: 202 });
     if (dbError?.code === 'PT403') return NextResponse.json({ error: 'The self-cancellation window has closed. Please contact support.' }, { status: 403 });
-    if (dbError) {
-      console.error("[cancel-order] DB error:", dbError);
+    if (dbError || typeof cancelRecord?.id !== "string" || !cancelRecord.id.trim()) {
+      console.error("[cancel-order] Could not confirm the cancellation request", dbError?.code);
       return NextResponse.json(
         { error: "Failed to submit cancellation request" },
         { status: 500 }
       );
     }
 
-    // 2. Cancel + full refund in Shopify Admin API
-    const result = await cancelOrder(shopify_order_id, "customer");
-
-    if (result.status === 'review_required' || result.status === 'refund_completed_cancel_pending') {
-      const { error: statusError } = await supabaseAdmin.from('storefront_cancel_requests')
-        .update({ status: result.status, reason: result.error }).eq('id', cancelRecord.id);
-      if (statusError) console.error('[cancel-order] Pending reconciliation status could not be saved:', statusError);
-      return NextResponse.json({ success: false, status: result.status, error: 'Your cancellation needs confirmation. Please contact support; do not submit another refund request.' }, { status: 202 });
+    // A lost response can follow a successful refund. Never repeat it to repair a DB write.
+    let result: CancellationResult;
+    try {
+      result = await cancelOrder(shopify_order_id, "customer");
+    } catch {
+      result = { success: false, status: "review_required", error: "Shopify cancellation outcome unknown." };
     }
-    if (result.success) {
-      // Update status to approved
-      await supabaseAdmin
-        .from("storefront_cancel_requests")
-        .update({ status: "approved" })
-        .eq("id", cancelRecord.id);
+    const outcome = cancellationOutcome(result);
+    if (outcome.status === "failed") {
+      outcome.reason = `${reason || ""} [AUTO-CANCEL FAILED: ${outcome.reason}]`.trim();
+    }
 
-      // 3. 쿠폰 재발급 (fire-and-forget — 취소 응답을 지연시키지 않음)
-      await handleCouponReplacement(shopify_order_id);
-
-      // 4. 취소 확인 이메일 발송 (fire-and-forget)
-      const emailTo = user.email;
-      if (emailTo) {
-        await sendOrderCancellationEmail({
-          to: emailTo,
-          customerName: emailTo.split("@")[0],
-          orderNumber: ownedOrder.name,
-          refundAmount: result.refundAmount,
-          unsubscribeUrl: generateUnsubscribeUrl(emailTo),
-        }).catch((err) =>
-          console.error("[cancel-order] Error sending cancellation email:", err)
-        );
+    // Leave a concurrent reconciliation untouched. Require confirmation of exactly our row.
+    try {
+      const { data, error } = await supabaseAdmin.from("storefront_cancel_requests")
+        .update(outcome)
+        .eq("id", cancelRecord.id)
+        .eq("status", "pending")
+        .select("id")
+        .single();
+      if (error || data?.id !== cancelRecord.id) {
+        console.error("[cancel-order] Outcome write not confirmed", cancelRecord.id, outcome.status, error?.code);
+        return needsConfirmation("pending");
       }
+    } catch {
+      console.error("[cancel-order] Outcome write interrupted", cancelRecord.id, outcome.status);
+      return needsConfirmation("pending");
+    }
+    if (outcome.status === "review_required" || outcome.status === "refund_completed_cancel_pending") {
+      return needsConfirmation(outcome.status);
+    }
+    if (outcome.status !== "approved") {
+      return NextResponse.json({ error: "Cancellation failed. Please contact support." }, { status: 500 });
+    }
 
-      return NextResponse.json({
-        success: true,
-        message: `Order ${ownedOrder.name} has been cancelled. Your refund of $${result.refundAmount || "0"} is being processed.`,
+    // 3. 쿠폰 재발급
+    await handleCouponReplacement(shopify_order_id);
+
+    // 4. 취소 확인 이메일 발송
+    const emailTo = user.email;
+    if (emailTo) {
+      await sendOrderCancellationEmail({
+        to: emailTo,
+        customerName: emailTo.split("@")[0],
+        orderNumber: ownedOrder.name,
         refundAmount: result.refundAmount,
-      });
-    } else {
-      // Shopify cancel failed
-      console.error("[cancel-order] Shopify cancel failed:", result.error);
-
-      // Update with failure reason so admin can review
-      await supabaseAdmin
-        .from("storefront_cancel_requests")
-        .update({
-          status: "failed",
-          reason: `${reason || ""} [AUTO-CANCEL FAILED: ${result.error}]`.trim(),
-        })
-        .eq("id", cancelRecord.id);
-
-      return NextResponse.json(
-        {
-          error: `Cancellation failed: ${result.error}`,
-          debug: { shopify_order_id, result },
-        },
-        { status: 500 }
+        unsubscribeUrl: generateUnsubscribeUrl(emailTo),
+      }).catch((err) =>
+        console.error("[cancel-order] Error sending cancellation email:", err)
       );
     }
+
+    return NextResponse.json({
+      success: true,
+      message: `Order ${ownedOrder.name} has been cancelled. Your refund of $${result.refundAmount || "0"} is being processed.`,
+      refundAmount: result.refundAmount,
+    });
   } catch (error) {
     console.error("[cancel-order] Unexpected error:", error);
     return NextResponse.json(

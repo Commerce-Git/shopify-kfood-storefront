@@ -66,6 +66,25 @@ test('only DB profiles are reachable, including empty studios, Korean aliases an
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test('admin mode never becomes a studio, a translated URL or a vendor match', () => {
+  const admin = '📋 관리자 모드 (전체 상품)';
+  const directory = groupStudios([
+    account(admin, 'Internal Dashboard'),
+    account('Another Alias', '관리자 모드'),
+    { artist_name: null, artist_name_en: admin, avatar_url: null },
+    account('__ALL__'),
+    account(' __all__ '),
+    account('관리자모드'),
+    account('Former selector', '＿＿ＡＬＬ＿＿'),
+    account('Empty Maker'),
+  ]);
+  assert.deepEqual(directory.studios.map(s => s.profile.name), ['Empty Maker']);
+  for (const slug of ['관리자-모드-전체-상품', '관리자-모드', 'internal-dashboard', 'another-alias']) {
+    assert.equal(findStudio(directory, encodeURIComponent(slug)), undefined);
+  }
+  assert.deepEqual([...directory.byVendor.keys()], ['Empty Maker']);
+});
+
 test('a primary account slug takes precedence over another account’s translated name', () => {
   const directory = groupStudios([account('새작가', 'Existing'), account('Existing')]);
   assert.equal(findStudio(directory, 'existing')?.profile.name, 'Existing');

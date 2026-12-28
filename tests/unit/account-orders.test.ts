@@ -1,6 +1,6 @@
 import { SHOPIFY_API_VERSION } from '../../lib/shopify/version.ts';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import crypto from 'node:crypto';import ts from 'typescript';
-import { prepareAccountStorage } from '../../lib/security/account-storage.ts';
+import { ARTIST_FOLLOW_STORAGE_KEY, prepareAccountStorage, WISHLIST_STORAGE_KEY } from '../../lib/security/account-storage.ts';
 import { aggregateArtistStatus, aggregateWmsStatus } from '../../lib/orders/status.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The VM loads varying module exports for isolated route tests.
 function load(file: string, stubs: Record<string, unknown> = {}, extras: Record<string, unknown> = {}): any {
@@ -93,7 +93,7 @@ test('incomplete quantities, cancelled shipments and unassigned order tracking d
   assert.equal(legacy.tracking.number, 'legacy');
 });
 test('login only syncs locally followed studios confirmed by the DB, preserving unavailable entries', async () => {
-  const key = 'blank_seoul_followed_artists';
+  const key = ARTIST_FOLLOW_STORAGE_KEY;
   const storage = new Map([[key, JSON.stringify(['maker', 'former'])]]);
   const writes: { artist_slug: string; artist_name: string }[] = [];
   const supabase = { from: () => ({
@@ -123,11 +123,78 @@ test('login only syncs locally followed studios confirmed by the DB, preserving 
   assert.deepEqual(JSON.parse(storage.get(key)!), ['maker', 'former', 'remote']);
 });
 
-test('account switch removes private legacy orders and previous saved preferences without deleting cart',()=>{
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Minimal in-memory Storage implementation.
-  const storage:any={orders_old:'private',blank_seoul_storage_owner:'A',blank_seoul_wishlist:'["A"]',blank_seoul_followed_artists:'["maker"]','blank-seoul-cart':'keep'};
-  Object.defineProperties(storage,{getItem:{value:(k:string)=>storage[k]??null},setItem:{value:(k:string,v:string)=>storage[k]=v},removeItem:{value:(k:string)=>delete storage[k]}});
-  prepareAccountStorage(storage,'B');assert.equal(storage.orders_old,undefined);assert.equal(storage.blank_seoul_wishlist,undefined);assert.equal(storage['blank-seoul-cart'],'keep');assert.equal(storage.blank_seoul_storage_owner,'B');
+function accountStorage(extra: Record<string, string> = {}): Storage {
+  const values: Record<string, string> = {
+    orders_old: 'private', blank_seoul_storage_owner: 'A', blank_seoul_wishlist: '["old-product"]',
+    blank_seoul_followed_artists: '["old-maker"]', 'blank-seoul-cart': 'keep', 'sb-session': 'keep',
+    ...extra,
+  };
+  return Object.defineProperties(values, {
+    getItem: { value: (k: string) => values[k] ?? null },
+    setItem: { value: (k: string, v: string) => { values[k] = v; } },
+    removeItem: { value: (k: string) => { delete values[k]; } },
+  }) as Storage;
+}
+
+test('retired preferences never reach login sync, including writes from an older tab', async () => {
+  const storage = accountStorage();
+  const writes: string[] = [];
+  const supabase = { from: (table: string) => ({
+    select: () => ({ eq: async () => ({ data: [] }) }),
+    upsert: async () => { writes.push(table); },
+  }) };
+  const stubs = { '@/lib/supabase/client': { createClient: () => supabase } };
+  const lookups: string[] = [];
+  const browser = {
+    window: { dispatchEvent() {} }, Event, CustomEvent, localStorage: storage,
+    fetch: async (url: string) => {
+      lookups.push(url);
+      return Response.json({ studioProfiles: { 'old-maker': { name: 'Old Maker' } } });
+    },
+  };
+  const wishlist = load('lib/wishlist.ts', stubs, browser);
+  const follows = load('lib/followed-artists.ts', stubs, browser);
+  // The first render can happen before AuthProvider has removed the old keys.
+  assert.equal(wishlist.getWishlist().length, 0);
+  assert.equal(follows.getFollowedArtists().length, 0);
+  prepareAccountStorage(storage, 'A');
+  assert.equal(storage.getItem('blank_seoul_wishlist'), null);
+  assert.equal(storage.getItem('blank_seoul_followed_artists'), null);
+  storage.setItem('blank_seoul_wishlist', '["old-product"]');
+  storage.setItem('blank_seoul_followed_artists', '["old-maker"]');
+  await wishlist.syncWishlistWithSupabase('A');
+  await follows.syncFollowedArtistsWithSupabase('A');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(lookups, []);
+  assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), '[]');
+  assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), '[]');
+  assert.equal(storage.getItem('blank-seoul-cart'), 'keep');
+  assert.equal(storage.getItem('sb-session'), 'keep');
+  wishlist.toggleWishlist(undefined, 'new-product');
+  await wishlist.syncWishlistWithSupabase('A');
+  assert.deepEqual(writes, ['customer_wishlist']);
+  assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), '["new-product"]');
+});
+
+test('current guest and same-account preferences survive login, then clear on switch or logout', () => {
+  for (const previous of ['', 'A']) {
+    for (const next of [null, 'B']) {
+      const storage = accountStorage({
+        blank_seoul_storage_owner: previous,
+        [WISHLIST_STORAGE_KEY]: '["new-product"]',
+        [ARTIST_FOLLOW_STORAGE_KEY]: '["new-maker"]',
+      });
+      prepareAccountStorage(storage, 'A');
+      assert.equal(storage.getItem('orders_old'), null);
+      assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), '["new-product"]');
+      assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), '["new-maker"]');
+      prepareAccountStorage(storage, next);
+      assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), null);
+      assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), null);
+      assert.equal(storage.getItem('blank-seoul-cart'), 'keep');
+      assert.equal(storage.getItem('blank_seoul_storage_owner'), next);
+    }
+  }
 });
 function adminClient(responses: (url:string, init:RequestInit)=>Promise<Response>) {
   const db={from:()=>({select:()=>({eq:()=>({single:async()=>({data:null})})}),upsert:async()=>({error:null})})};

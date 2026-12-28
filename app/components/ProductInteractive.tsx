@@ -281,6 +281,12 @@ export default function ProductInteractive({ product, quotes, initialVariant, ar
             </div>
           )}
 
+          {selectedVariant?.sku?.trim() && (
+            <p className="text-sm text-text-muted break-all" aria-live="polite">
+              Product code <span className="font-mono text-[#18181B]">{selectedVariant.sku}</span>
+            </p>
+          )}
+
           {!selectedVariant && <p role="status" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This option combination is unavailable. Please choose another option.</p>}
           {/* 5. Add to Cart Section (Immediate Action Zone) */}
           {selectedVariant?.id && quote && (
