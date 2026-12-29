@@ -119,7 +119,7 @@ export default function CartPage() {
             Explore products made in Korea and shipped from Korea.
           </p>
 
-          <CartBackupModal />
+          <CartBackupModal reveal />
 
           <Link href="/collections" className="btn-primary inline-flex items-center gap-2 text-sm font-bold py-3.5 px-8">
             Shop all products →
@@ -201,6 +201,7 @@ export default function CartPage() {
             {isStoreLive() ? <div className="hidden lg:block empty:hidden"><BagPriceStatus /></div> : <BagPriceStatus />}
             <CartItemList
               items={items}
+              itemCount={itemCount}
               priced={pricing.priced}
               productVariantsMap={productVariantsMap}
               updateQuantity={updateQuantity}

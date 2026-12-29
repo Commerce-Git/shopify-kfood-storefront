@@ -21,6 +21,7 @@ export async function checkCheckoutIntegrity({ check, browser, routeFixture, acc
     variantTitle: 'Default Title', price: '33', quantity: 2, image: null,
   };
   const button = tab => tab.getByRole('button', { name: 'Checkout →', exact: true });
+  const bagCount = label => page.locator('main').getByText(label, { exact: true }).waitFor();
   const readBag = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), bag);
   const readBackup = () => page.evaluate(key => localStorage.getItem(key), backup);
   const alert = pattern => page.getByRole('alert').filter({ hasText: pattern }).first().waitFor();
@@ -196,13 +197,29 @@ export async function checkCheckoutIntegrity({ check, browser, routeFixture, acc
         assert.equal((await readBag())[0].quantity, 2);
       } finally { await second.close(); }
       mode = 'ok';
+      // The mobile checkout bar stays fixed while the buyer scrolls down the bag.
+      await page.evaluate(() => window.scrollTo({ top: 520, behavior: 'instant' }));
+      assert.ok(await page.evaluate(() => scrollY > 0));
       await launch();
       await page.waitForURL(destination);
       assert.equal(calls.length, before + 2);
+    });
+
+    await check('Back navigation exposes the saved quantity and restore action without scrolling', async () => {
       await page.goBack();
-      await page.getByRole('button', { name: /Restore My Cart/ }).click();
+      await page.getByText('Your previous cart (2 items) is saved.', { exact: true }).waitFor();
+      const restore = page.getByRole('button', { name: 'Restore My Cart', exact: true });
+      // Playwright clicks scroll off-screen buttons into view automatically.
+      assert.ok(await restore.evaluate(async element => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const rect = element.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight &&
+          element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      }), 'The restore button must be visible above the footer and clear of the fixed header');
+      await restore.click();
       await button(page).click({ trial: true });
       assert.equal((await readBag())[0].quantity, 2);
+      await bagCount('2 items');
       assert.equal(await readBackup(), null);
     });
 
@@ -216,21 +233,24 @@ export async function checkCheckoutIntegrity({ check, browser, routeFixture, acc
       }, { bag, lines });
       const pickers = page.getByLabel('Change variant option');
       await pickers.nth(1).waitFor();
+      await bagCount('2 items');
       await page.getByRole('button', { name: 'Remove item', exact: true }).first().click();
       await button(page).click({ trial: true });
+      await bagCount('1 item');
       await page.getByRole('button', { name: 'Increase quantity', exact: true }).first().click();
       assert.equal(await pickers.inputValue(), variants[1].id);
       assert.equal((await readBag())[0].quantity, 2);
+      await bagCount('2 items');
       assert.deepEqual(optionReads.slice().sort(), ['qa-pouch-1', 'qa-pouch-2']);
     });
 
-    await check('251 options stay in the bag and 250 can check out in cents without Web Locks', async () => {
+    await check('The bag counts units while checkout limits distinct options to 250 without Web Locks', async () => {
       mode = 'large';
       await page.setViewportSize({ width: 1366, height: 900 });
       const before = calls.length;
       quotes.length = 0;
       const lines = Array.from({ length: 251 }, (_, index) => ({
-        ...line, variantId: 'gid://shopify/ProductVariant/' + (1000 + index), quantity: 1, price: '0.29',
+        ...line, variantId: 'gid://shopify/ProductVariant/' + (1000 + index), quantity: index === 250 ? 2 : 1, price: '0.29',
       }));
       await page.evaluate(({ bag, lines }) => {
         Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
@@ -241,15 +261,18 @@ export async function checkCheckoutIntegrity({ check, browser, routeFixture, acc
       await alert(/250 different/);
       assert.equal(await desktop.isDisabled(), true);
       assert.equal((await readBag()).length, 251);
-      await page.getByText('$72.79', { exact: true }).first().waitFor({ state: 'attached' });
+      await bagCount('252 items');
+      await page.getByText('$73.08', { exact: true }).first().waitFor({ state: 'attached' });
       assert.equal(calls.length, before);
       assert.deepEqual(quotes.slice(-2), [250, 1]);
       await page.getByRole('button', { name: 'Remove item', exact: true }).first().click();
       await desktop.click({ trial: true });
-      await page.getByText('$72.50', { exact: true }).first().waitFor({ state: 'attached' });
+      await bagCount('251 items');
+      await page.getByText('$72.79', { exact: true }).first().waitFor({ state: 'attached' });
       await desktop.click();
       await page.waitForURL(destination);
       assert.equal(calls.at(-1).lines.length, 250);
+      assert.equal(calls.at(-1).lines.reduce((sum, item) => sum + item.quantity, 0), 251);
       assert.equal(calls.length, before + 1);
       assert.ok(calls.every(call => !('discountCodes' in call)));
     });

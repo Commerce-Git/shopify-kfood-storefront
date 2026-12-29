@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boundedQuantity, matchingVariant, mergeCartItems, parseCart, sameCartSelection, stockLimitForVariant } from '../../lib/cart/items.ts';
+import { boundedQuantity, countCartItems, matchingVariant, mergeCartItems, parseCart, sameCartSelection, stockLimitForVariant } from '../../lib/cart/items.ts';
 import { checkoutDestination, checkoutErrorMessage, checkoutIssue, CheckoutError, confirmCheckoutCountry, withCheckoutLock, type CheckoutResponse } from '../../lib/cart/checkout.ts';
 import { BagDestinationError } from '../../lib/cart/market-prices.ts';
 import { cartSubtotalCents, formatUsd, lineCents, usdCents } from '../../lib/cart/money.ts';
@@ -9,6 +9,12 @@ import type { CartItem, ShopifyProductVariant } from '../../lib/shopify/types.ts
 import { cartCreateQuery } from '../../lib/shopify/queries.ts';
 
 const item: CartItem = { variantId: 'gid://shopify/ProductVariant/1', productHandle: 'pouch', title: 'Pouch', variantTitle: 'Blue', price: '33.00', quantity: 2, image: null, stockLimit: 5 };
+
+test('cart counts use all units across distinct options', () => {
+  assert.equal(countCartItems([]), 0);
+  assert.equal(countCartItems([item]), 2);
+  assert.equal(countCartItems([item, { quantity: 3 }]), 5);
+});
 
 test('corrupt storage never produces NaN totals or invalid checkout quantities', () => {
   assert.deepEqual(parseCart('{broken'), []);

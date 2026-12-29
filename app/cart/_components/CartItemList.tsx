@@ -10,6 +10,7 @@ import type { CartItem, ProductVariantOption } from "@/lib/shopify/types";
 
 interface CartItemListProps {
   items: CartItem[];
+  itemCount: number;
   priced: ReadonlySet<string>;
   productVariantsMap: ReadonlyMap<string, ProductVariantOption[]>;
   updateQuantity: (variantId: string, quantity: number) => void;
@@ -19,6 +20,7 @@ interface CartItemListProps {
 
 export default function CartItemList({
   items,
+  itemCount,
   priced,
   productVariantsMap,
   updateQuantity,
@@ -35,7 +37,7 @@ export default function CartItemList({
           Your bag
         </h1>
         <span className="text-xs font-semibold text-[#71717A]">
-          {items.length} {items.length === 1 ? "item" : "items"}
+          {itemCount} {itemCount === 1 ? "item" : "items"}
         </span>
       </div>
 

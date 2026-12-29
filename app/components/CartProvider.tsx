@@ -5,7 +5,7 @@ import { useBagPrices } from "./useBagPrices";
 import { useMarket } from "./MarketProvider";
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { useStoredValue, notifyStorageChanged } from "@/lib/hooks/useStoredValue";
-import { parseCart, boundedQuantity } from "@/lib/cart/items";
+import { parseCart, boundedQuantity, countCartItems } from "@/lib/cart/items";
 import { BACKUP_STORAGE_KEY, CART_STORAGE_KEY, readBackup } from "@/lib/cart/backup";
 import { cartSubtotalCents } from "@/lib/cart/money";
 import type { CartItem } from "@/lib/shopify/types";
@@ -86,7 +86,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => setItems([]), [setItems]);
 
-  const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const itemCount = countCartItems(items);
   const subtotalCents = useMemo(() => cartSubtotalCents(items), [items]);
 
   return (

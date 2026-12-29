@@ -14,6 +14,11 @@ export function boundedQuantity(quantity: number, limit?: number | null): number
     ? Math.max(0, Math.min(quantity, Math.floor(limit))) : quantity;
 }
 
+/** Buyer-facing totals count units. Shopify's checkout limit counts distinct lines. */
+export function countCartItems(items: readonly Pick<CartItem, 'quantity'>[]) {
+  return items.reduce((sum, item) => sum + item.quantity, 0);
+}
+
 export function parseCart(stored: string | null): CartItem[] {
   try {
     const parsed: unknown = JSON.parse(stored || '[]');
