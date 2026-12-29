@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import OrderStatusNotice from "@/app/components/OrderStatusNotice";
-import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
+import { refundUnconfirmed, orderStatus, canReorder } from "@/lib/orders/orderStatus";
 import type { CancellationResult } from "@/lib/orders/orderStatus";
 import { useAccountOrders } from "@/lib/orders/useAccountOrders";
 import { useAuth } from "@/app/components/AuthProvider";
@@ -108,7 +108,9 @@ function OrderDetails({ order }: { order: MappedOrder }) {
         <PartialDeliveryNotice packages={order.packages} theme="light" />
       )}
 
-      <OrderStatusNotice status={status} refundAmount={result?.status === "cancelled" ? result.refundAmount : undefined} />
+      <OrderStatusNotice status={status} checkRefund={refundUnconfirmed(order)}
+        refundAmount={result?.status === "cancelled" ? result.refundAmount : undefined}
+        refundCurrency={result?.status === "cancelled" ? result.refundCurrency : undefined} />
       {status === "Cancelled" ? null : order.packages && order.packages.length > 0 ? (
         /* Atelier-Unit Multi-Package Breakdown */
         <div className="mb-6">

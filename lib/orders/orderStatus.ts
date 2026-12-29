@@ -5,7 +5,7 @@ interface OrderState {
   fulfillmentStatus: string;
 }
 
-export type CancellationResult = { status: "pending" } | { status: "cancelled"; refundAmount?: string };
+export type CancellationResult = { status: "pending" } | { status: "cancelled"; refundAmount?: string; refundCurrency?: string };
 
 export function orderStatus(order: OrderState, result?: CancellationResult) {
   if (order.cancelledAt || result?.status === "cancelled") return "Cancelled";
@@ -16,6 +16,10 @@ export function orderStatus(order: OrderState, result?: CancellationResult) {
     case "VOIDED": return "Payment voided";
     default: return null;
   }
+}
+
+export function refundUnconfirmed(order: OrderState) {
+  return !!order.cancelledAt && !["REFUNDED", "VOIDED"].includes(order.financialStatus);
 }
 
 export function canReorder(order: OrderState) {

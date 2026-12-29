@@ -50,7 +50,11 @@ function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid'
         assert.match(query, /GetOrderDiscounts/);
         calls.push('discount-read'); return { data: { order: { discountCodes: [] } } };
       },
-      cancelOrder: async () => { calls.push('cancel-refund'); return { success: true, refundAmount: '33' }; },
+    },
+    '@/lib/shopify/cancellation': {
+      paymentFields: 'displayFinancialStatus cancelledAt',
+      canRequestCancellation: () => true,
+      cancelOrder: async () => { calls.push('cancel-refund'); return { success: true, status: 'completed', refundAmount: '33', refundCurrency: 'USD' }; },
     },
     '@/lib/orders/enrichment': { getOrderProgress: async () => {
       calls.push('progress'); return { viewStatusMap: {}, artistOrdersMap: {}, artistStatusByOrderAndVendor: {} };
@@ -149,8 +153,8 @@ async function cancelFixture(options: {
   const patches: { status: string }[] = [];
   const matches: [string, string][] = [];
   const saved = { data: { id: 'request-a' }, error: null };
-  deps['@/lib/shopify/admin'] = {
-    ...deps['@/lib/shopify/admin'] as object,
+  deps['@/lib/shopify/cancellation'] = {
+    ...deps['@/lib/shopify/cancellation'] as object,
     async cancelOrder() {
       calls.push('cancel-refund');
       if (options.result instanceof Error) throw options.result;
@@ -193,7 +197,8 @@ test('a cancellation must own a pending request before attempting a refund', asy
 test('every outcome is written exactly once, scoped to the original pending claim', async () => {
   for (const [result, expected, code] of [
     [{ success: true, status: 'completed' }, 'approved', 200],
-    [{ success: false, error: 'private detail' }, 'failed', 500],
+    [{ success: false, error: 'private detail' }, 'review_required', 202],
+    [{ success: true }, 'review_required', 202],
     [{ success: false, status: 'failed' }, 'failed', 500],
     [{ success: false, status: 'review_required' }, 'review_required', 202],
     [{ success: false, status: 'refund_completed_cancel_pending' }, 'refund_completed_cancel_pending', 202],
@@ -278,4 +283,51 @@ test('OAuth callback permits local destinations and rejects external or malforme
   const unconfirmed = await api.GET(new Request('https://front.invalid/auth/callback?code=fixture'));
   assert.equal(unconfirmed.headers.get('location'), 'https://front.invalid/account/login?error=auth_failed');
   assert.equal(signOutCalls, 2);
+});
+
+test('the cancellation route verifies transactions before notifying or approving, even when Shopify closes the order', async () => {
+  const cancellation = await import('../../lib/shopify/cancellation.ts');
+  const id = 'gid://shopify/Order/1';
+  const money = (amount: string) => ({ presentmentMoney: { currencyCode: 'USD', amount } });
+  const sale = { id: 'sale', kind: 'SALE', status: 'SUCCESS', amountSet: money('30') };
+  const before = {
+    id, test: true, email: buyer.email, name: '#1', displayFulfillmentStatus: 'UNFULFILLED',
+    processedAt: '2026-12-29T00:00:00Z', cancelledAt: null, displayFinancialStatus: 'PAID',
+    netPaymentSet: money('30'), totalReceivedSet: money('30'), totalRefundedSet: money('0'),
+    transactions: [sale], transactionsCount: { count: 1, precision: 'EXACT' },
+  };
+  for (const state of ['FAILURE', 'PENDING', 'SUCCESS', 'LINK_ERROR']) {
+    const { deps, calls } = fixture(buyer);
+    deps['@/lib/shopify/cancellation'] = cancellation;
+    const confirmed = state === 'SUCCESS' || state === 'LINK_ERROR';
+    const job = { id: 'job', done: true };
+    const after = { ...before, cancelledAt: '2026-12-29T00:01:00Z',
+      displayFinancialStatus: confirmed ? 'REFUNDED' : 'PAID',
+      totalRefundedSet: money(confirmed ? '30' : '0'), netPaymentSet: money(confirmed ? '0' : '30'),
+      transactions: [sale, { ...sale, id: 'refund', kind: 'REFUND', status: confirmed ? 'SUCCESS' : state }],
+      transactionsCount: { count: 2, precision: 'EXACT' },
+    };
+    const steps: string[] = [];
+    deps['@/lib/shopify/admin'] = {
+      adminGraphQL: async (query: string) => {
+        steps.push(query.trim().split(' ')[0]);
+        if (query.includes('GetOrderProcessedAt')) return { data: { order: before } };
+        if (query.startsWith('mutation')) return { data: { orderCancel: { orderCancelUserErrors: [], job } } };
+        return { data: { job, order: after } };
+      },
+    };
+    if (state === 'LINK_ERROR') {
+      deps['@/lib/unsubscribe'] = { generateUnsubscribeUrl: () => { throw Error('link configuration'); } };
+    }
+    const response = await load('app/api/cancel-order/route.ts', deps).POST(post({ shopify_order_id: id }));
+    const result = await response.json();
+    assert.deepEqual(steps, ['query', 'mutation', 'query']);
+    assert.equal(response.status, confirmed ? 200 : 202);
+    assert.equal(result.success, confirmed);
+    assert.equal(result.refundAmount, confirmed ? '30' : undefined);
+    assert.equal(result.refundCurrency, confirmed ? 'USD' : undefined);
+    assert.equal(calls.includes('email'), state === 'SUCCESS');
+    assert.equal(calls.includes('coupon'), false);
+    if (!confirmed) assert.equal(result.status, 'review_required');
+  }
 });

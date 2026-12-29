@@ -2,6 +2,35 @@
 
 구매자 화면과 외부 서비스의 연결을 검토한 기록이다. [환경별 연결과 배포](../environment-isolation.md)와 [플랫폼 목표](../platform-analysis/PROJECT_DIRECTION.md)를 함께 참고한다. 날짜별 결과는 당시 검사한 범위에 한정한다.
 
+<a id="delivery-evidence-20261229"></a>
+
+## 2026-12-29 · 물류 포털 출고와 구매자 배송 완료
+
+**물류 포털에서 출고한 소포에 대해 배송 완료 자동 반영을 보장할 수 없다.** 스토어프런트 `bdb3797`과 어드민 `99901174`에서 확인한 결과다. [주문 화면의 송장 조회 링크](../../lib/shopify/order-utils.ts)는 외부 조회 페이지를 연다. 그 링크를 표시해도 추적 서비스에 송장이 등록되지는 않는다.
+
+| 단계 | 확인한 근거 |
+| --- | --- |
+| 우체국 접수 | [물류 포털](../../../blank-seoul-admin/lib/3pl/epostService.ts)은 조기 출고를 막기 위해 `skipFulfillment=true`로 [공통 접수 함수](../../../blank-seoul-admin/lib/pipeline/modules/ems-submitter/index.ts)를 호출한다. 이때 [일괄 처리 경로](../../../blank-seoul-admin/lib/pipeline/shared/order-manager.ts)의 Shopify 출고와 17TRACK 등록이 함께 생략된다. |
+| 출고 확정 | [패킹 완료](../../../blank-seoul-admin/app/api/3pl/pack-complete/route.ts)와 [개별 소포 출고](../../../blank-seoul-admin/app/api/3pl/forward/route.ts)는 [Shopify 출고 함수](../../../blank-seoul-admin/lib/shopify/orders.ts)를 직접 호출한다. 두 경로에서 17TRACK 등록 호출을 찾지 못했다. 패킹 완료 코드와 Shopify 변환 코드를 로컬에서 실행하고 외부 호출과 DB를 모의로 대체했을 때 출고 성공, 내부 완료 요청 1회, 추적 등록 0회였다. |
+| 상태 수신 | [17TRACK 공식 안내](https://help.17track.net/hc/en-us/articles/30944262120729--Tracking-API-Quick-Guide)에 따르면 추적 번호를 등록해 상태를 구독한다. [Shopify 자동 배송 추적 목록](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/single-fulfillment#supported-tracking-carriers)에는 확인일 기준 Korea Post가 없다. Shopify에 송장을 저장한 사실만으로 수령을 판단하지 않는다. |
+| 수신 후 처리 | [배송 완료 알림 수신](../../../blank-seoul-admin/app/api/webhooks/17track/route.ts)과 [배송 기록 저장·Shopify 반영 재시도](../../../blank-seoul-admin/supabase/migrations/20261001_03_tracking_delivery_jobs.sql) 경로가 있다. [이전 모의 시험](../platform-analysis/VALIDATION.md)은 이 부분을 확인했다. 미등록 송장을 재처리 작업으로 처음 등록할 수는 없다. |
+
+**개발 데이터 대조** · TEST DB의 송장 이력 13건 중 배송 완료 2건과 완료 작업 2건은 모두 [연동 시험용 데이터](../../../blank-seoul-admin/scripts/performance/seed-external-delivery-test.sql)였다. 패킹 완료 6건은 모두 대응하는 송장 이력이 운송 중이었고 배송 완료 작업은 0건이었다. 해당 6건의 개발 Shopify 출고 기록은 모두 테스트 주문이며 취소 상태였다. 실제로 도착한 소포가 6건 누락됐다는 의미는 없다.
+
+**설정과 검증 한계** · 어드민 Preview·Production에 추적 설정 항목이 있고, 개발 Shopify 앱에 [배송 이벤트 기록 권한](https://shopify.dev/docs/api/admin-graphql/latest/mutations/fulfillmentEventCreate)이 있음을 확인했다. 인증 없는 수신 주소 GET은 Preview에서 Vercel 로그인으로 이동했고 Production에서는 200이었다. 이 조회로 공급자에 설정한 수신 주소나 실제 알림 도달 여부를 판정할 수 없다. 로컬 개발·운영 설정의 17TRACK 키가 같아 실송장 등록이나 콜백 변경은 하지 않았다. 운영 DB는 조회하지 않았다. 스토어프런트 5건, 어드민 9건의 관련 로컬 테스트가 통과했다.
+
+**다음 검증** · 외부 추적 설정을 분리한 시험 환경에서 출고가 확정된 유효한 소포 한 건으로 등록 접수, 배송 완료 알림, 송장 이력, 개발 Shopify와 구매자 주문 화면을 차례로 대조한다. 재시도해도 중복 등록·중복 출고·재고 재차감이 없어야 한다. 두 소포 중 하나만 도착했을 때 나머지 품목까지 배송 완료로 표시되지 않는지도 확인한다. 이 검증 전에는 [상품 리뷰 작성 자격](../review/PRODUCT_REVIEWS.md)을 자동 배송 완료에만 의존시키지 않는다.
+
+<a id="kpacket-tracking-link"></a>
+
+### 2026-12-29 · 구매자용 우체국 조회 링크
+
+[소포 카드](../../app/components/OrderPackageCard.tsx)가 사용하는 [Korea Post 링크 생성 함수](../../lib/shopify/order-utils.ts)를 실행했다. Chrome에서 가상 번호 `LK000000000KR`로 생성한 `service.epost.go.kr/trace.RetrieveDomRcvTraceList.comm` 주소와 번호를 생략한 주소 모두 404였다. 일부 [주문 상세](../../app/account/orders/[id]/page.tsx)와 [비회원 조회](../../app/order-lookup/page.tsx)의 대체 화면은 17TRACK을 직접 열어 결과가 다를 수 있다.
+
+[우체국 공식 영문 조회](https://ems.epost.go.kr/front.Tracking01Eng.postal)는 200으로 열렸고 같은 가상 번호를 입력하자 해당 번호가 없다고 정상 안내했다. 국제우편 입력 양식의 동작을 확인한 시험이다. 실제 K-Packet 배송 이력과 송장번호 자동 입력 링크는 미검증이다.
+
+**제안** · 소포별 번호 복사와 영문 조회 화면을 함께 제공하고, 유효한 K-Packet으로 동작을 확인한 뒤 조회 경로를 통일한다. 구매자의 클릭 여부와 무관하게 [서버의 배송 완료 확인 방법](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)을 검증한다. 화면·API는 변경하지 않았다.
+
 <a id="checkout-integrity"></a>
 
 ## 2026-12-29 · 결제 직전 재확인과 보상 없는 리뷰
@@ -76,6 +105,16 @@
 같은 변경본에서 `agent-bridge check`로 타입 검사, 단위 테스트 159개, 린트, 오프라인 빌드 57/57을 통과했다. 빌드 중 네트워크 차단으로 작가 프로필 조회에 `HTTP 0`이 기록됐다. 해당 빌드에 모의 작가 1만 명을 연결해 목록 1·2·209페이지의 48·48·16명, 홈의 두 묶음 각 12명과 목록 재방문 시 프로필 재조회가 없음을 확인했다.
 
 **남은 확인** · 인증된 개발 배포에서 수량 표시, 결제 이동, 뒤로가기 직후 복원 버튼 노출을 다시 확인한다. 계정·장바구니·기존 리뷰 링크의 로그인 전후 동작과 [기존 쿠폰](../../OPERATIONS.md#reviews-and-coupons)은 별도로 검증한다. 이번에는 결제 승인·주문 생성·주문 웹훅·메일 발송을 실행하지 않았다.
+
+<a id="checkout-cancellation-20261229"></a>
+
+### 2026-12-29 · 고객 주문 취소와 환불 확인
+
+개발 Shopify에서 취소 시각이 있어도 환불 거래가 실패하는 사례를 확인했다. [주문별 결과와 관리자 확인 절차](../../../blank-seoul-admin/doc/interface-contract.md#checkout-payments-20261229)는 어드민 원본에 기록했다.
+
+- [취소 API](../../app/api/cancel-order/route.ts)는 로그인한 구매자의 주문, 취소 기한과 중복 요청을 확인한다. [취소 처리](../../lib/shopify/cancellation.ts)는 원결제 수단 환불과 취소를 Shopify에 한 번 요청한 뒤 결과를 조회한다. 보유한 결제액, 통화, 성공한 환불 거래의 합계, 잔액과 취소 시각을 대조한다. 결제 무효에는 환불액을 표시하지 않는다.
+- 결과가 불명확하면 202를 반환하고 같은 요청을 막는다. 환불만 확인되면 `refund_completed_cancel_pending`으로 기록한다. 고객 주문 목록과 상세에서 취소 후 환불이 확인되지 않은 주문은 고객센터 안내를 표시한다. 결제 내역은 Shopify가 관리하며 시험 주문에는 고객 알림을 끈다. 운영 주문의 Shopify 자체 취소 알림과 앱 메일 발송 중지 정책은 유지한다.
+- #1043은 개발 앱 권한으로 새 취소 함수를 실행해 요청 1회와 결과 조회 3회 후 전액 환불과 취소를 확인했다. 고객 로그인과 DB 요청 선점은 모의 응답으로 별도 검사했다. 단위 검사 170개와 구매 브라우저 검사 72개, 타입·린트·오프라인 빌드를 통과했다. 운영 배포와 실제 PayPal 결제·정산은 진행하지 않았다.
 
 ## 2026-12-29 · 스토어프런트 정리와 회귀 검사
 

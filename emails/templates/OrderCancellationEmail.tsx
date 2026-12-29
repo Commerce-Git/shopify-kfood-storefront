@@ -21,13 +21,15 @@ export interface OrderCancellationEmailProps {
   customerName?: string;
   orderNumber?: string;
   refundAmount?: string;
+  refundCurrency?: string;
   unsubscribeUrl?: string;
 }
 
 export const OrderCancellationEmail = ({
   customerName = "Valued Customer",
   orderNumber = "BS-1024",
-  refundAmount = "89.00",
+  refundAmount,
+  refundCurrency = "USD",
   unsubscribeUrl = `${siteOrigin}/unsubscribe?token=sample`,
 }: OrderCancellationEmailProps) => {
   const previewText = `Your Blank Seoul order ${orderNumber} has been cancelled.`;
@@ -50,9 +52,9 @@ export const OrderCancellationEmail = ({
               Hi {customerName},
             </Text>
             <Text className="text-black text-[14px] leading-[24px]">
-              Your order <strong>{`#${orderNumber}`}</strong> has been successfully cancelled.
+              Your order <strong>{orderNumber.startsWith("#") ? orderNumber : `#${orderNumber}`}</strong> has been successfully cancelled.
               {refundAmount && (
-                <> A full refund of <strong>{`$${refundAmount}`}</strong> has been issued to your original payment method.</>
+                <> A full refund of <strong>{`${refundCurrency} ${refundAmount}`}</strong> has been issued to your original payment method.</>
               )}
             </Text>
             <Text className="text-black text-[14px] leading-[24px]">
@@ -60,7 +62,7 @@ export const OrderCancellationEmail = ({
             </Text>
             <Hr className="border border-solid border-[#eaeaea] my-[26px] mx-0 w-full" />
             <Text className="text-[#666666] text-[12px] leading-[24px] text-center mb-0">
-              This email confirms the cancellation of order {`#${orderNumber}`}.
+              This email confirms the cancellation of order {orderNumber.startsWith("#") ? orderNumber : `#${orderNumber}`}.
             </Text>
             <Text className="text-[#999999] text-[10px] leading-[20px] text-center mt-4">
               <SellerIdentity />

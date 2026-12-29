@@ -59,10 +59,10 @@ export default function CancelButton({
       } else if (!res.ok || !data.success) {
         setError(data.error || "Something went wrong");
       } else {
-        onResult({ status: "cancelled", refundAmount: data.refundAmount });
+        onResult({ status: "cancelled", refundAmount: data.refundAmount, refundCurrency: data.refundCurrency });
       }
     } catch {
-      setError("Network error. Please try again.");
+      setError("We could not confirm the result. Check your order before trying again or contact support.");
     } finally {
       setLoading(false);
     }

@@ -618,3 +618,19 @@ test('approved review cache shares a successful empty list, excludes private fie
   assert.equal((await approvedReviews()).averageRating, 0);
   assert.equal(attempts, 2);
 });
+
+test('a one-shot Shopify mutation does not replay on HTTP 429 or GraphQL throttling', async () => {
+  for (const throttle of [
+    () => new Response('', { status: 429, headers: { 'Retry-After': '0' } }),
+    () => Response.json({ errors: [{ extensions: { code: 'THROTTLED' } }] }),
+  ]) {
+    let calls = 0;
+    const api = adminClient(async url => {
+      if (url.includes('oauth')) return Response.json({ access_token: 'fake', expires_in: 86400 });
+      calls++;
+      return throttle();
+    });
+    await assert.rejects(api.adminGraphQL('mutation CustomerCancel', {}, 1));
+    assert.equal(calls, 1);
+  }
+});

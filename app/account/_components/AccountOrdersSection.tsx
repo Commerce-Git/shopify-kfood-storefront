@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import OrderStatusNotice from "@/app/components/OrderStatusNotice";
-import { orderStatus, canReorder } from "@/lib/orders/orderStatus";
+import { refundUnconfirmed, orderStatus, canReorder } from "@/lib/orders/orderStatus";
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -174,7 +174,7 @@ export default function AccountOrdersSection({
                   <PartialDeliveryNotice packages={pkgs} theme="light" />
                 )}
 
-                <OrderStatusNotice status={status} />
+                <OrderStatusNotice status={status} checkRefund={refundUnconfirmed(order)} />
                 {status === "Cancelled" ? null : pkgs.length > 0 ? (
                   <div className="mt-4 space-y-3">
                     {pkgs.map((pkg, idx) => (

@@ -171,7 +171,9 @@ export async function adminGraphQL(
           "X-Shopify-Access-Token": token,
         },
         body: JSON.stringify({ query, variables }),
-      }
+      },
+      // A single-attempt mutation must also opt out of the HTTP 429 retry loop.
+      maxRetries === 1 ? 1 : 3
     );
 
     if (!response.ok) {
@@ -431,138 +433,6 @@ function mapFulfillmentStatus(status: string | null): string {
     case "unfulfilled":
     default:
       return "UNFULFILLED";
-  }
-}
-
-// ---- Order Cancellation + Full Refund ----
-
-/**
- * Extract numeric order ID from Shopify GraphQL ID.
- * "gid://shopify/Order/6218047701302" → "6218047701302"
- */
-function extractNumericId(gid: string): string {
-  const match = gid.match(/\/(\d+)$/);
-  if (!match) throw new Error(`Invalid Shopify GID: ${gid}`);
-  return match[1];
-}
-
-/**
- * Cancel an order AND issue a full refund via Shopify Admin REST API.
- * Flow: calculate refund → execute refund → cancel order.
- * Server-side only.
- */
-export async function cancelOrder(
-  shopifyOrderGid: string,
-  reason: string = "customer"
-): Promise<{ success: boolean; refundAmount?: string; error?: string; status?: "completed" | "refund_completed_cancel_pending" | "review_required" | "failed" }> {
-  let refundStarted = false;
-  let refundCompleted = false;
-  try {
-    const token = await getAdminToken();
-    const numericId = extractNumericId(shopifyOrderGid);
-    const headers = {
-      "X-Shopify-Access-Token": token,
-      "Content-Type": "application/json",
-    };
-
-    // ---- Step 0: Get order details (need line_items for refund) ----
-    const orderRes = await adminFetch(
-      `${ADMIN_API_URL}/orders/${numericId}.json?fields=id,line_items,total_price,currency`,
-      { method: "GET", headers }
-    );
-
-    if (!orderRes.ok) {
-      const text = await orderRes.text();
-      return { success: false, error: `Failed to fetch order: HTTP ${orderRes.status}: ${text}` };
-    }
-
-    const { order } = await orderRes.json();
-
-    // ---- Step 1: Calculate refund (Shopify computes exact amounts) ----
-    const calcBody = {
-      refund: {
-        shipping: { full_refund: true },
-        refund_line_items: order.line_items.map((item: { id: number; quantity: number }) => ({
-          line_item_id: item.id,
-          quantity: item.quantity,
-          restock_type: "cancel",
-        })),
-      },
-    };
-
-    const calcRes = await adminFetch(
-      `${ADMIN_API_URL}/orders/${numericId}/refunds/calculate.json`,
-      { method: "POST", headers, body: JSON.stringify(calcBody) }
-    );
-
-    if (!calcRes.ok) {
-      const text = await calcRes.text();
-      console.error("[Admin API] Refund calculate error:", calcRes.status, text);
-      return { success: false, error: `Refund calculation failed: HTTP ${calcRes.status}` };
-    }
-
-    const calcData = await calcRes.json();
-    const suggestedRefund = calcData.refund;
-
-    // ---- Step 2: Execute refund (change "suggested_refund" → "refund") ----
-    const transactions = (suggestedRefund.transactions || []).map(
-      (tx: { parent_id: number; amount: string; kind: string; gateway: string }) => ({
-        parent_id: tx.parent_id,
-        amount: tx.amount,
-        kind: "refund", // Must change from "suggested_refund" to "refund"
-        gateway: tx.gateway,
-      })
-    );
-
-    const refundBody = {
-      refund: {
-        notify: true,
-        refund_line_items: suggestedRefund.refund_line_items,
-        transactions,
-      },
-    };
-
-    refundStarted = true;
-    const refundRes = await adminFetch(
-      `${ADMIN_API_URL}/orders/${numericId}/refunds.json`,
-      { method: "POST", headers, body: JSON.stringify(refundBody) }
-    );
-
-    if (!refundRes.ok) {
-      const text = await refundRes.text();
-      console.error("[Admin API] Refund execute error:", refundRes.status, text);
-      if (refundRes.status >= 500 || refundRes.status === 408) return { success: false, status: "review_required", error: "Shopify could not confirm the refund outcome." };
-      return { success: false, error: `Refund failed: HTTP ${refundRes.status}: ${text}` };
-    }
-
-    refundCompleted = true;
-    // ---- Step 3: Cancel the order ----
-    const cancelRes = await adminFetch(
-      `${ADMIN_API_URL}/orders/${numericId}/cancel.json`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ reason, email: true }), // Send cancellation email immediately
-      }
-    );
-
-    if (!cancelRes.ok) {
-      // A partial completion must not be reported as a cancelled order.
-      return { success: false, status: "refund_completed_cancel_pending", error: "Refund completed; order cancellation requires reconciliation." };
-    }
-
-    return {
-      success: true,
-      status: "completed",
-      refundAmount: transactions.reduce((sum: number, tx: { amount: string }) => sum + Number(tx.amount || 0), 0).toFixed(2),
-    };
-  } catch (err) {
-    console.error("[Admin API] Cancel+Refund exception:", err);
-    return {
-      success: false,
-      status: refundCompleted ? "refund_completed_cancel_pending" : refundStarted ? "review_required" : "failed",
-      error: err instanceof Error ? errorMessage(err) : "Unknown error",
-    };
   }
 }
 

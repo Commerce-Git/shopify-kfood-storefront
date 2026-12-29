@@ -29,5 +29,6 @@ export interface SendOrderCancellationPayload {
   customerName: string;
   orderNumber: string;
   refundAmount?: string;
+  refundCurrency?: string;
   unsubscribeUrl: string;
 }

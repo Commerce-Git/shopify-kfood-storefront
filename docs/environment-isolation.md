@@ -21,6 +21,19 @@
 작가가 개발 어드민에 등록한 상품은 테스트 DB에 저장된다. 검토와 승인을 거쳐 개발 Shopify에 공개하면 개발 홈페이지에서 확인할 수 있다.
 **코드를 배포해도 이 상품과 승인 기록은 운영으로 옮겨지지 않는다.**
 
+<a id="cli-identity"></a>
+
+### Vercel CLI 계정 확인
+
+스토어프런트와 어드민은 같은 Vercel 팀에 있다. 이 작업 환경에는 기본 로그인과 별도로 Blank Seoul 전용 설정이 있다. 다음 조회 명령으로 전용 계정과 두 프로젝트의 접근 권한을 확인할 수 있다.
+
+```sh
+npx vercel whoami --global-config "$HOME/.config/vercel-blank-seoul"
+npx vercel project ls --global-config "$HOME/.config/vercel-blank-seoul"
+```
+
+목록에서 `blank-seoul-storefront`와 `blank-seoul-admin`을 확인한다. 다른 계정이 보이면 기본 로그인 변경 전에 설정 경로와 선택한 팀을 확인한다. CLI로 배포 정보를 조회할 수 있어도 브라우저에서 보호된 Preview를 열 때는 별도 로그인이 필요할 수 있다.
+
 ### 개발할 때 주의할 점
 
 - Preview도 운영용으로 빌드한다. `NODE_ENV`나 특정 DB 주소로 업무 기능을 켜고 끄지 않는다.

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCancellationWindows } from "@/lib/orders/cancellationWindows";
-import { cancelOrder, adminGraphQL } from "@/lib/shopify/admin";
+import { adminGraphQL } from "@/lib/shopify/admin";
+import { cancelOrder, canRequestCancellation, paymentFields } from "@/lib/shopify/cancellation";
 import { COUPONS_ENABLED, COUPON_DISCOUNT_LABEL, COUPON_CONFIG, generateCouponCode } from "@/lib/coupon-config";
 import {
   sendCouponConfirmationEmail,
@@ -141,8 +142,9 @@ function cancellationOutcome(result: CancellationResult): Pick<CancelRequest, 's
   if (result.status === 'review_required' || result.status === 'refund_completed_cancel_pending') {
     return { status: result.status, reason: result.error };
   }
-  if (result.success) return { status: 'approved' };
-  return { status: 'failed', reason: result.error || 'Shopify cancellation failed' };
+  if (result.success && result.status === 'completed') return { status: 'approved' };
+  if (!result.success && result.status === 'failed') return { status: 'failed', reason: result.error };
+  return { status: 'review_required', reason: 'Unconfirmed Shopify result.' };
 }
 
 function needsConfirmation(status: 'pending' | 'review_required' | 'refund_completed_cancel_pending') {
@@ -170,7 +172,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { shopify_order_id, reason } = body;
 
-    if (typeof shopify_order_id !== "string" || !/^gid:\/\/shopify\/Order\/\d+$/.test(shopify_order_id)) {
+    if (typeof shopify_order_id !== "string" || !/^gid:\/\/shopify\/Order\/[1-9]\d*$/.test(shopify_order_id)) {
       return NextResponse.json(
         { error: "Missing order information" },
         { status: 400 }
@@ -185,8 +187,7 @@ export async function POST(request: Request) {
           email
           name
           displayFulfillmentStatus
-          displayFinancialStatus
-          cancelledAt
+          ${paymentFields}
         }
       }`,
       { id: shopify_order_id }
@@ -203,7 +204,7 @@ export async function POST(request: Request) {
     const state = windows.get(shopify_order_id);
     if (!state) return NextResponse.json({ error: "Order eligibility could not be verified." }, { status: 503 });
     if (state.cancel_pending) return NextResponse.json({ status: "pending", message: "Cancellation is already being processed." }, { status: 202 });
-    if (ownedOrder.displayFulfillmentStatus !== "UNFULFILLED" || ["REFUNDED", "VOIDED", "PARTIALLY_REFUNDED"].includes(ownedOrder.displayFinancialStatus)) {
+    if (ownedOrder.displayFulfillmentStatus !== "UNFULFILLED" || !canRequestCancellation(ownedOrder, shopify_order_id)) {
       return NextResponse.json({ error: "Contact support about this order." }, { status: 409 });
     }
     // The database checks the deadline under the order lock when it records the request.
@@ -234,7 +235,7 @@ export async function POST(request: Request) {
     // A lost response can follow a successful refund. Never repeat it to repair a DB write.
     let result: CancellationResult;
     try {
-      result = await cancelOrder(shopify_order_id, "customer");
+      result = await cancelOrder(adminGraphQL, ownedOrder, shopify_order_id);
     } catch {
       result = { success: false, status: "review_required", error: "Shopify cancellation outcome unknown." };
     }
@@ -262,7 +263,7 @@ export async function POST(request: Request) {
     if (outcome.status === "review_required" || outcome.status === "refund_completed_cancel_pending") {
       return needsConfirmation(outcome.status);
     }
-    if (outcome.status !== "approved") {
+    if (outcome.status !== "approved" || !result.success) {
       return NextResponse.json({ error: "Cancellation failed. Please contact support." }, { status: 500 });
     }
 
@@ -272,21 +273,26 @@ export async function POST(request: Request) {
     // 4. 취소 확인 이메일 발송
     const emailTo = user.email;
     if (emailTo) {
-      await sendOrderCancellationEmail({
-        to: emailTo,
-        customerName: emailTo.split("@")[0],
-        orderNumber: ownedOrder.name,
-        refundAmount: result.refundAmount,
-        unsubscribeUrl: generateUnsubscribeUrl(emailTo),
-      }).catch((err) =>
-        console.error("[cancel-order] Error sending cancellation email:", err)
-      );
+      try {
+        await sendOrderCancellationEmail({
+          to: emailTo,
+          customerName: emailTo.split("@")[0],
+          orderNumber: ownedOrder.name,
+          refundAmount: result.refundAmount,
+          refundCurrency: result.refundCurrency,
+          unsubscribeUrl: generateUnsubscribeUrl(emailTo),
+        });
+      } catch {
+        // A template or link configuration error cannot undo the recorded cancellation.
+        console.error("[cancel-order] Cancellation notification unavailable", cancelRecord.id);
+      }
     }
 
     return NextResponse.json({
       success: true,
-      message: `Order ${ownedOrder.name} has been cancelled. Your refund of $${result.refundAmount || "0"} is being processed.`,
+      message: `Order ${ownedOrder.name} has been cancelled.`,
       refundAmount: result.refundAmount,
+      refundCurrency: result.refundCurrency,
     });
   } catch (error) {
     console.error("[cancel-order] Unexpected error:", error);

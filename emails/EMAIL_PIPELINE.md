@@ -14,6 +14,13 @@
 
 [리뷰와 쿠폰 운영 기준](../OPERATIONS.md#reviews-and-coupons)에 따라 리뷰 요청 템플릿의 제목·본문에 할인 혜택을 약속하지 않는다. 쿠폰 전용 템플릿은 내부 미리보기로 남겨 둔다. 마케팅 발송만 켜도 쿠폰 발급과 만료 안내는 계속 중지된다.
 
+<a id="email-consent"></a>
+
+## 구독과 문의 안내
+
+- 뉴스레터·마케팅 이메일·대기 신청 폼은 입력란이나 제출 버튼 바로 아래에 [EmailConsentNotice](../app/components/EmailConsentNotice.tsx)를 표시한다. `No spam. Unsubscribe anytime.` 문구와 `/policies/privacy` 링크를 함께 제공한다. 링크는 `target="_blank"`, `rel="noopener noreferrer"`로 연다.
+- 고객지원 문의에는 [InquiryPrivacyNotice](../app/components/SupportFaqIntro.tsx)를 사용한다. 문의 처리 목적과 필요한 경우 작가에게 내용을 공유할 수 있음을 알리고 개인정보 처리방침을 연결한다. 구독·수신거부 문구는 표시하지 않는다. [문의 전달 기준](../docs/platform-analysis/INQUIRY_DELIVERY.md)을 참고한다.
+
 ## 판매자 표시·수신거부·검증
 
 - [판매자 설정](../lib/config/business.ts)의 `BUSINESS`를 고객 화면과 이메일이 참조한다. 메일 5종의 상호·주소·지원 이메일은 [SellerIdentity](templates/components/SellerIdentity.tsx)로 공통화했다. 확인되지 않은 전화·신고번호는 추가하지 않는다.

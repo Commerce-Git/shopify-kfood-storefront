@@ -746,6 +746,8 @@ await check('Order list and details distinguish payment, cancellation, and shipp
    ['REFUNDED', false, false, 'Refunded'],
    ['REFUNDED', false, true, 'Cancellation pending'],
    ['REFUNDED', true, true, 'Cancelled'],
+   ['PAID', true, false, 'Cancelled'],
+   ['VOIDED', true, false, 'Cancelled'],
   ]) {
    Object.assign(accountOrder, {financialStatus, cancelledAt: cancelled ? original.processedAt : null,
     cancellationPending: pending, cancelUntil: new Date(Date.now()+3600000).toISOString()});
@@ -756,6 +758,8 @@ await check('Order list and details distinguish payment, cancellation, and shipp
     if (label) {
      await notice.getByText(label, {exact:true}).waitFor();
      assert.equal(await notice.count(), 1);
+     assert.equal(await notice.getByText('Your refund has not been confirmed.', {exact:false}).count(),
+      cancelled && financialStatus === 'PAID' ? 1 : 0);
     } else {
      assert.equal(await notice.count(), 0);
     }
