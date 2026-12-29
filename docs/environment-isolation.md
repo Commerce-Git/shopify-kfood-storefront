@@ -152,7 +152,7 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 | 홈페이지 전체 등록 | 25 | 25 |
 
 - **삭제 후 대조** · 두 프로젝트를 다시 조회해 17TRACK 등록이 0건임을 확인했다. [우체국](../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking) 설정 10건을 포함해 나머지 등록의 ID·이름·유형·적용 범위·수정 시각이 일치했다. 비밀값 원문은 비교하지 않았다.
-- **배포 상태** · 어드민 `41076eef6`과 홈페이지 `2449ab5c6`의 Preview·Production 배포 4건은 기존 ID와 READY 상태를 유지했다. 운영 어드민 로그인과 홈은 200, 두 Preview는 기존 SSO 보호 화면으로 302를 반환했다. [변경은 새 배포부터 적용된다](https://vercel.com/docs/environment-variables/managing-environment-variables). 이번에 재배포하지 않았다.
+- **배포 반영** · 삭제 직후에는 기존 배포가 유지됐다. 이후 사용자가 푸시한 [어드민과 홈페이지의 새 배포 4건](platform-analysis/VALIDATION.md#release-access-20261230)에서 17TRACK 변수 이름이 모두 사라진 것을 확인했다.
 - **삭제 전 시험** · 두 변수를 제외한 환경에서 어드민 단위 시험 34건, 홈페이지 단위 시험 44건과 [구매자 소포 화면 시험](../tests/browser/parcel-tracking.mjs) 3건이 통과했다. 모의 송장으로 계정·주문 조회의 우체국 링크를 확인했다. 표시 과정에서 브라우저가 배송사에 직접 요청하지 않았다.
 - **공급자 설정** · 01:19 KST 기준 직전 1시간의 어드민 Vercel 요청 로그에서 17TRACK 경로 호출은 관측되지 않았다. 17TRACK 계정의 웹훅과 키는 변경하지 않았다. 예전 연동 코드를 다시 빌드하려면 자격 증명을 별도로 준비해야 한다.
 
@@ -164,9 +164,10 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 
 | 연결 | 적용 상태와 확인 범위 |
 | --- | --- |
-| 홈페이지 → 어드민 문의 | 홈페이지 Vercel의 `dev` Preview 전용 `ADMIN_API_PROTECTION_BYPASS`를 `storefront-inquiries-dev`로 교체하고 다시 읽어 일치를 확인했다. **2026-12-30 01:33:12 KST 이후 새 배포가 필요하다.** 역방향 캐시 갱신용 `STOREFRONT_API_PROTECTION_BYPASS`는 유지했다. |
+| 홈페이지 → 어드민 문의 | 홈페이지 `dev` Preview 전용 `ADMIN_API_PROTECTION_BYPASS`가 `storefront-inquiries-dev`와 일치한다. 01:33 KST 설정 후 01:53에 생성된 배포에서 [문의와 답변 수신](platform-analysis/INQUIRY_DELIVERY.md#preview-key-rotation-20261230)을 확인했다. 역방향 캐시 갱신용 `STOREFRONT_API_PROTECTION_BYPASS`는 별도 홈페이지 키를 유지한다. |
 | 팝빌 TEST → 어드민 | [전자세금계산서 TEST 회원 URL](../../blank-seoul-admin/doc/notifications/TAX_INVOICE_REVERSE_ISSUANCE_GUIDE.md#popbill-test-access-20261230)과 로컬 비공개 파일에 `popbill-test-webhook-v2`를 적용했다. 콘솔을 다시 열어 URL과 기존 앱 인증키의 일치를 확인했다. |
-| 기존 공유 키 | `popbill-test-webhook`은 아직 어드민 기본 키다. 현재 배포된 홈페이지 `dev`의 문의 연결을 유지하기 위해 폐기를 보류했다. |
+| 어드민 기본 키 | 02:09 KST에 `admin-automation-default`로 교체했다. 문의·팝빌 TEST 전용 키와 서로 다르다. |
+| 기존 공유 키 | `popbill-test-webhook`을 폐기했다. 02:11 KST에 이전 키로는 어드민 Preview의 로그인과 문의 경로 모두 Vercel 인증 화면으로 이동했다. 새 기본 키로 로그인 페이지는 200이었다. |
 
 **교체 전후 시험** · 새 키를 주입한 [로컬 문의 프록시](../app/api/inquiries/proxyHelper.ts)와 기존 홈페이지 `dev` 배포가 같은 TEST 문의와 추가 답변을 각각 200으로 읽었다. 시험 대화·메시지·구독·메일 대기열 잔여 건수는 모두 0이었다. 두 앱의 로컬 TEST 빌드에서 옛 경로와 클라이언트가 사라진 것을 확인했다. 옛 웹훅 경로에 대한 어드민 Preview·Production의 GET 401은 [공통 관리자 인증](../../blank-seoul-admin/proxy.ts) 응답이었다.
 
@@ -174,11 +175,9 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 
 **정리 후 검증** · 두 앱에서 `npm run build`를 TEST 설정으로 실행했다. `npm run test:unit`은 홈페이지 180건, 어드민 1,695건 모두 통과했다. 홈페이지 `npm run test:purchase -- --parcels` 3건으로 주문 상세·비회원 조회의 우체국 링크와 소포 조회 장애 시 표시를 확인했다. 모의 송장을 사용했고 결제 요청은 0건이었다.
 
-**기존 키 폐기 순서**
+**폐기 전후 확인** · 두 앱의 실행 코드, 로컬 설정 21개, GitHub Actions 변수·시크릿 이름과 웹훅에서 다른 사용처를 찾지 못했다. 기본 키를 바꾼 뒤 문의와 팝빌 TEST 인증을 확인하고 기존 공유 키 한 개만 폐기했다. 폐기 후 같은 시험을 반복했다. 두 프로젝트의 나머지 접근 키, 배포 ID, 접근 보호 설정과 환경변수 106건의 등록 정보는 그대로였다.
 
-1. 사용자가 홈페이지 `dev` Preview를 새 환경변수로 다시 배포한다. 새 배포의 ID와 시각을 확인하고 [문의 조회와 답변 수신](platform-analysis/INQUIRY_DELIVERY.md#preview-chat-20261230)을 시험한다. 같은 커밋이라도 재배포 전후의 ID는 다르다.
-2. 어드민 기본 키를 받는 `VERCEL_AUTOMATION_BYPASS_SECRET`의 다른 사용처를 확인한다. 팝빌 TEST 설정과 두 전용 키가 서로 다른지 확인한 뒤 기존 공유 키만 폐기한다. URL 전체나 키 값은 기록하지 않는다.
-3. 이전 키가 접근 보호를 통과하지 못하는지 확인하고 문의와 팝빌 TEST 인증을 재검사한다. 예전 환경변수를 포함한 배포로 되돌릴 때는 현재 설정으로 다시 빌드한다.
+**다음 빌드와 롤백** · [Vercel은 빌드할 때 기본 키를 주입한다](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation). 어드민의 `VERCEL_AUTOMATION_BYPASS_SECRET`에는 다음 빌드부터 새 값이 들어간다. 두 앱의 실행 코드에서 이 변수를 읽지 않으며 현재 문의와 팝빌 연결에는 별도 키를 쓴다. 공유 키를 쓰던 버전으로 돌아갈 때는 현재 설정으로 다시 빌드한다.
 
 ### 주문 도구와 로그인 로그 · 2026-12-30
 
@@ -331,7 +330,7 @@ Admin 서버의 `SHOPIFY_PUBLICATION_IDS`는 쉼표로 구분한 판매 채널 G
 
 가격 변경의 캐시 계약은 [캐시 아키텍처 §4](technical/cache-architecture.md#4-온디맨드-즉각-캐시-무효화-on-demand-revalidation)를 따른다. Admin은 Shopify 실제 handle과 변경한 variant의 기대 USD 가격을 전달하고, Storefront는 자체 API의 새 금액을 확인한 뒤 상품 데이터 태그와 페이지 경로를 만료한다. 원문의 구체 주소에는 `page` 옵션을 붙이지 않으며 `/artists/[slug]` 같은 경로 패턴에만 사용한다. 배포 순서는 **Storefront → Admin**이다. [시험·배포 상태](../../blank-seoul-admin/verification/storefront-cache-verification-results.json)를 확인하며 접근키·인증 쿠키는 실행 증거에 저장하지 않는다.
 
-**보호된 Admin Preview의 문의 연결(2026-10-02):** 프론트 dev Preview는 서버 전용 `ADMIN_API_PROTECTION_BYPASS`에 **Admin 프로젝트의** 자동화 접근키를 사용한다. dev 브랜치 Preview 범위에 encrypted 변수로 등록·재조회했고 프론트 문의 프록시에서 HTTPS 업스트림 헤더로만 전달한다. 프론트의 보호 키나 로그인 쿠키로 대체하지 않는다. `NEXT_PUBLIC_` 접두사는 붙이지 않으며 현재 localhost/보호되지 않은 Production에는 등록할 필요 없다. 사용자 재배포 후 `e76ddc2`의 실제 고객 Preview에서 문의 작성·회신·실시간 수신·연결 복구를 확인해 기존 503의 해결을 검증했다. 프론트 브라우저 시험에만 쓴 임시 접근키는 폐기했으며 Admin 기존 접근키를 사용하는 서버 변수는 유지한다. [실제 시험·후속 단계](platform-analysis/INQUIRY_DELIVERY.md#2026-10-02-실제-문의-시험과-preview-연결-보완).
+**보호된 어드민 Preview의 문의 연결** · 홈페이지 `dev` Preview의 서버 전용 `ADMIN_API_PROTECTION_BYPASS`에는 [어드민에서 발급한 문의 전용 키](#track17-shared-access)를 등록한다. 홈페이지 프록시는 이 값을 어드민 HTTPS 요청 헤더로만 전달한다. 홈페이지의 보호 키나 로그인 쿠키로 대체하지 않는다. `NEXT_PUBLIC_` 접두사는 붙이지 않으며 localhost와 보호되지 않은 Production에는 등록할 필요가 없다. [2026-10-02의 503 해결 기록](platform-analysis/INQUIRY_DELIVERY.md#2026-10-02-실제-문의-시험과-preview-연결-보완)에서 사용한 공유 키는 폐기됐다.
 
 변수명은 환경마다 같고 값은 연결 대상에 맞춘다. 로컬 `.env.local`과 Vercel Preview는 별도 설정이다. 로컬 파일을 수정해도 Vercel 설정은 변경되지 않는다.
 

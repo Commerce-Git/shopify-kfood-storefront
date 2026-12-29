@@ -38,6 +38,7 @@ export default function AccountOrdersSection({
       {/* Order History Section Header */}
       <div className="flex items-center justify-between mb-4">
         <h2
+          id="orders"
           className="text-xl font-bold text-[#18181B]"
           style={{ fontFamily: "var(--font-heading)" }}
         >

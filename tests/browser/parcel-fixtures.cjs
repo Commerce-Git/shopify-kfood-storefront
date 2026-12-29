@@ -38,13 +38,18 @@ const data = {
 module.exports = function parcelResponse(url, init, scenario) {
   if (url.includes("/admin/oauth/access_token"))
     return Response.json({ access_token: "offline-admin", expires_in: 3600 });
-  if (url.includes("/orders.json?"))
+  if (url.includes("/orders.json?")) {
+    if (scenario === "parcels-order-outage") return Response.json({}, { status: 503 });
+    const own = scenario === "parcels-cancelled"
+      ? { ...data, cancelled_at: "2026-10-18T00:00:00Z", financial_status: "refunded" }
+      : data;
     return Response.json({
       orders: [
-        data,
+        ...(scenario === "parcels-empty" ? [] : [own]),
         { ...data, email: "other-buyer@example.invalid", admin_graphql_api_id: "other", name: "PRIVATE" },
       ],
     });
+  }
   if (url.includes("/admin/api/") && url.endsWith("/graphql.json")) {
     if (!String(init?.body).includes("CheckSubscription")) throw Error("Unexpected admin query");
     return Response.json({

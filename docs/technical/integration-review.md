@@ -31,7 +31,17 @@
 
 목록과 같은 `canShowShipping`을 적용한 뒤 서로 다른 주문 6건을 한 계정에 표시했다. 정상 주문과 일부 환불·일부 출고된 주문을 합쳐 `2 active orders`로 표시했다. 결제 무효, 전액 환불, 취소 확정, 전체 출고 주문도 내역에는 남아 `6 orders on record`로 표시됐다. 결제된 주문에 취소 요청만 들어온 경우에는 확정 전까지 진행 중으로 집계했다.
 
-[단위 시험](../../tests/unit/account-orders.test.ts)과 목록·상세 시험의 실행 범위는 [배포 후 검증 기록](../platform-analysis/VALIDATION.md#preview-verification-20261230)에 둔다.
+[단위 시험](../../tests/unit/account-orders.test.ts)과 [수정 전 배포 확인](../platform-analysis/VALIDATION.md#preview-verification-20261230)에 이어 [수정 후 개발 배포](../platform-analysis/VALIDATION.md#release-access-20261230)에서 모바일과 PC의 주문 수를 다시 확인했다.
+
+<a id="tracking-history-20261230"></a>
+
+### 2026-12-30 · 배송 조회에서 취소 내역 찾기
+
+[주문 조회 API](../../app/api/track-order/route.ts)는 취소·전액 환불·결제 무효 주문을 제외한다. 그래서 [개발 주문 #1044](../platform-analysis/VALIDATION.md#dev-split-20261230)를 전액 환불한 뒤 배송 조회는 0건, [계정 주문 API](../../app/api/orders/route.ts)는 1건을 반환했다. 배포된 화면은 이메일로 주문을 찾을 수 없다고 안내했다.
+
+[로컬 수정](../../app/order-lookup/page.tsx)은 배송 조회 결과가 비었을 때 `No orders to track`을 표시한다. 조회 결과가 있든 없든 `View order history`를 누르면 [계정의 My Orders](../../app/account/_components/AccountOrdersSection.tsx)로 이동한다. 로그인한 계정의 이메일을 그대로 쓰고 조회가 실패하면 오류를 표시한다. 조회 범위와 인증 규칙은 유지했다.
+
+개발 서버에서 세 번 방문하는 동안 자동 요청 6개가 발생해 마지막 요청이 429를 받았다. 화면을 다시 그리는 과정에서 취소된 요청은 서버로 보내기 전에 걸러낸다. 화면을 떠날 때는 진행 중인 요청을 중단한다. 분당 5회 제한은 유지했다. [브라우저 시험](../../tests/browser/parcel-tracking.mjs)에서 방문당 자동 조회 1회, 수동 재시도 1회, 취소 내역과 실제 주문 0건을 구별해 확인한다.
 
 <a id="kpacket-tracking-link"></a>
 

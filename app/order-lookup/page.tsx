@@ -1,7 +1,7 @@
 "use client";
 import Image from "next/image";
 
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import SupportTrigger from "@/app/components/SupportTrigger";
 import OrderStatusBar from "@/app/components/OrderStatusBar";
@@ -34,68 +34,58 @@ interface TrackedOrder {
 }
 
 interface TrackResult {
-  maskedEmail: string;
   isSubscribed?: boolean;
   orders: TrackedOrder[];
 }
 
 function OrderLookupContent() {
   const { user, isLoggedIn, isLoading: authLoading } = useAuth();
-  const [email, setEmail] = useState("");
+  const email = user?.email?.trim() ?? "";
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<TrackResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Common tracking fetch executor
-  const executeTrack = useCallback(async (emailVal: string) => {
-    if (!emailVal.trim()) return;
+  useEffect(() => {
+    if (authLoading || !isLoggedIn || !email) return;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
     setResult(null);
 
-    try {
-      const res = await fetch("/api/track-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailVal.trim() }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Something went wrong.");
-        return;
+    // As in useAccountOrders, skip a discarded render before spending a lookup request.
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const res = await fetch("/api/track-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
+        });
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || !Array.isArray(data?.orders)) {
+          setError(data?.error || "Could not load tracking details. Please try again.");
+          return;
+        }
+        setResult(data);
+      } catch {
+        if (!controller.signal.aborted) setError("Could not load tracking details. Please try again.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-
-      setResult(data);
-    } catch {
-      setError("Network error. Please check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Only the verified account email can be used for order lookup.
-  useEffect(() => {
-    if (!authLoading && isLoggedIn && user?.email) {
-      setEmail(user.email);
-      executeTrack(user.email);
-    }
-  }, [authLoading, isLoggedIn, user?.email, executeTrack]);
+    });
+    return () => controller.abort();
+  }, [authLoading, isLoggedIn, email, attempt]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      setError("Please enter your email address.");
+    if (!email) {
+      setError("Sign in with your checkout email to track orders.");
       return;
     }
-    executeTrack(email);
-  };
-
-  const handleReset = () => {
-    setResult(null);
-    setError(null);
-    setEmail(user?.email || "");
+    if (!loading) setAttempt((value) => value + 1);
   };
 
   return (
@@ -114,9 +104,11 @@ function OrderLookupContent() {
           >
             Track Your Order
           </h1>
-          <p className="text-gray-500">
-            Sign in with your checkout email to see delivery status
-          </p>
+          {!authLoading && !isLoggedIn && (
+            <p className="text-gray-500">
+              Sign in with your checkout email to see delivery status
+            </p>
+          )}
         </div>
 
         {/* Search Form — always visible */}
@@ -158,7 +150,7 @@ function OrderLookupContent() {
             </div>
 
             {error && (
-              <div className="bg-red-50 text-red-600 text-sm px-4 py-3 rounded-xl">
+              <div role="alert" className="bg-red-50 text-red-600 text-sm px-4 py-3 rounded-xl">
                 {error}
               </div>
             )}
@@ -196,54 +188,42 @@ function OrderLookupContent() {
         {result && (
           <div className="space-y-4">
             {result.orders.length === 0 ? (
-              /* No orders found */
               <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-8 text-center">
-                <div className="text-4xl mb-4">🤔</div>
-                <h2 className="text-lg font-bold text-gray-900 mb-2">
-                  No orders found
-                </h2>
-                <p className="text-sm text-gray-500 mb-4">
-                  We couldn&apos;t find any orders for this email.
-                  <br />
-                  Make sure you&apos;re using the same email you entered at
-                  checkout.
-                </p>
-                <button
-                  onClick={handleReset}
-                  className="text-sm text-orange-600 hover:text-orange-700 font-semibold"
-                >
-                  ← Check again
-                </button>
-
-                <div className="mt-6 pt-4 border-t border-gray-100">
-                  <p className="text-xs text-gray-400">
-                    Still need help? Contact us at{" "}
-                    <SupportTrigger
-                      className="text-orange-500 hover:underline"
-                    >
-                      customer support
-                    </SupportTrigger>
+                <div role="status">
+                  <h2 className="text-lg font-bold text-gray-900 mb-2">
+                    No orders to track
+                  </h2>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Check your order history for cancellations, full refunds and voided payments.
                   </p>
+                </div>
+                <Link
+                  href="/account#orders"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-stone-900 px-5 text-sm font-semibold text-white hover:bg-stone-700"
+                >
+                  View order history
+                </Link>
+
+                <div className="mt-5 pt-4 border-t border-gray-100 text-sm text-gray-600">
+                  <p>Need help finding an order?</p>
+                  <SupportTrigger className="inline-flex min-h-11 items-center font-medium text-stone-800 underline underline-offset-4">
+                    Contact support
+                  </SupportTrigger>
                 </div>
               </div>
             ) : (
               <>
                 {/* Orders header */}
-                <div className="flex items-center justify-between px-1">
-                  <p className="text-sm text-gray-500">
-                    Found{" "}
-                    <span className="font-semibold text-gray-700">
-                      {result.orders.length}
-                    </span>{" "}
-                    order{result.orders.length !== 1 ? "s" : ""} for{" "}
-                    <span className="font-medium">{result.maskedEmail}</span>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 px-1">
+                  <p className="text-sm text-gray-600">
+                    {result.orders.length} {result.orders.length === 1 ? "order" : "orders"} to track
                   </p>
-                  <button
-                    onClick={handleReset}
-                    className="text-xs text-orange-600 hover:text-orange-700 font-medium"
+                  <Link
+                    href="/account#orders"
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-stone-700 underline underline-offset-4 hover:text-stone-900"
                   >
-                    Check again
-                  </button>
+                    View order history
+                  </Link>
                 </div>
 
                 {/* Newsletter CTA — Top Position (Hidden if already subscribed) */}
@@ -382,8 +362,8 @@ function OrderLookupContent() {
           </div>
         )}
 
-        {/* Bottom link (only when no results shown) */}
-        {!result && (
+        {/* Guest access to the full order history */}
+        {!authLoading && !isLoggedIn && (
           <div className="text-center space-y-2">
             <p className="text-sm text-gray-400">
               Have an account? View all your orders there.

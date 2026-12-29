@@ -2,6 +2,43 @@
 
 아래 1–3절은 2026-09-24의 검증 기록이다. 후속 시험은 실행 날짜와 환경을 기준으로 읽는다.
 
+<a id="dev-split-20261230"></a>
+
+## 2026-12-30 · 두 작가의 Shopify DEV 주문 #1044
+
+**한 주문에서 작가별 순차 출고를 확인했다.** 로컬 홈페이지의 TEST 설정으로 미국 배송지와 작가별 상품 1개씩을 선택했다. Shopify 개발 스토어의 테스트 결제 수단으로 35달러와 39달러, 무료 배송, 총 74달러를 결제했다. 어드민 Preview(`92c5771c1`)가 웹훅으로 물류 주문 1건과 작가 주문 2건을 자동 생성했다. [물류·정산과 시험 자료 정리](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#dev-split-20261230)는 어드민에 기록했다.
+
+홈페이지 Preview(`953502d2c`)에서 TEST 구매자 계정으로 주문 목록·주문 상세·배송 조회를 열어 Shopify 이행과 대조했다. 주문과 배송 API 응답을 대체하지 않았다. 아래 숫자는 **주문 1건**에 표시된 값이다.
+
+| 확인 시점 | Shopify와 구매자 화면 | 송장 | 진행 중 주문 배지 |
+| --- | --- | --- | --- |
+| 결제 직후와 A 송장 발급 후 | 미출고 | 0개 | 1건 |
+| A 인계 후와 B 송장 발급 후 | A만 출고, B 준비 중 | A 1개 | 1건 |
+| B 인계 후 | 전체 출고, 두 소포 모두 배송 중 | 각 1개 | 숨김 |
+| 두 이행 취소와 전액 시험 환불 후 | 계정에 취소 주문 1건 보존, 배송 조회 0건 | 0개 | 숨김 |
+
+모든 단계는 390px Chrome, 부분 출고·전체 출고·취소는 1280px에서도 확인했다. 02:30–02:53 KST의 Vercel Preview 요청 로그에서 홈페이지 818건과 어드민 154건 모두 5xx가 없었다. 어드민 4xx 10건은 다른 작가의 주문·정산 접근 8건(403)과 공개 전 주문 확인 2건(400)이었다.
+
+**로컬 후속 수정** · Preview에서 취소 주문만 남으면 주문 자체가 없다고 안내했다. [배송 조회와 주문 내역 구분](../technical/integration-review.md#tracking-history-20261230)을 수정하고 TEST 개발 서버와 빌드 실행본에서 같은 주문으로 확인했다. 두 화면 크기 모두 자동 조회가 한 번만 발생했고, 주문 내역으로 이동하면 취소된 주문이 보였다. 다음 홈페이지 배포에서 이 이동을 다시 확인한다.
+
+**회귀 시험** · 두 프로젝트 타입 검사와 린트, 홈페이지 단위 180건·브라우저 94건(구매·계정 73, 소포·배송 조회 6, 미리보기 5, 카탈로그 10), 어드민 단위 1,695건과 물류 브라우저 2종이 통과했다. 홈페이지 TEST 빌드도 통과했다.
+
+실결제, 실제 우편 인계·배달 완료, 작가 송금, 운영 DB 변경은 없었다. [운영 DB 전환 확인](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230)과 [첫 실송장 대조](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)는 별도로 남아 있다.
+
+<a id="release-access-20261230"></a>
+
+## 2026-12-30 · 주문 수 수정 배포와 공유 키 폐기 후 확인
+
+홈페이지 `953502d2c`와 어드민 `92c5771c1`의 `dev` Preview·`main` Production 네 주소가 모두 해당 커밋의 READY 배포를 가리켰다. 17TRACK 변수는 네 배포에 없었다. 운영 홈페이지와 어드민 로그인은 200, 인증 없는 두 Preview는 Vercel 인증 화면으로 302를 반환했다. 각 배포 생성 시점부터 02:16 KST 조회 시점까지 네 배포의 Vercel 요청 로그에서 HTTP 5xx는 관측되지 않았다.
+
+| 대상 | 결과와 범위 |
+| --- | --- |
+| [진행 중인 주문 수](../technical/integration-review.md#account-count-20261230) | 홈페이지 Preview에서 실제 TEST 계정으로 로그인하고 `GET /api/orders` 응답만 모의로 제공했다. 390px·1280px Chrome 6건 통과. 두 화면 모두 주문 6건 중 정상 주문과 일부 환불·일부 출고 주문만 집계했다. 취소 확정·결제 무효·전액 환불·전체 출고는 제외했다. 취소 요청 중인 주문은 포함하고 1건은 단수, 0건은 배지 숨김을 확인했다. 임시 계정과 프로필은 삭제 후 부재를 확인했다. |
+| [어드민 접근 키 분리](../environment-isolation.md#track17-shared-access) | 기존 키 차단, [고객 문의 수신과 읽음 저장](INQUIRY_DELIVERY.md#preview-key-rotation-20261230), [팝빌 TEST 회원 설정과 웹훅 인증](../../../blank-seoul-admin/doc/notifications/TAX_INVOICE_REVERSE_ISSUANCE_GUIDE.md#popbill-test-access-20261230)을 확인했다. |
+| 로컬 회귀 시험 | 홈페이지 단위 180건, 어드민 단위 1,695건과 홈페이지 브라우저 91건(구매·계정 73, 소포 3, 미리보기 5, 카탈로그 10)이 통과했다. |
+
+실제 Shopify 주문 생성이나 세금계산서 발행은 하지 않았다. **운영 주문 수집과 출고는 [운영 DB 소포 전환](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230)을 검증할 때까지 보류를 권장한다.** 이번 배포 검증에서 운영 DB를 변경하지 않았다.
+
 <a id="preview-verification-20261230"></a>
 
 ## 2026-12-30 · 커밋·푸시 후 두 프로젝트 배포 확인
@@ -19,7 +56,7 @@
 
 **정리와 한계** · 임시 인증 계정 21개, 물류 계정 2개, 시험 주문 5건과 관련 품목·전표·소포·정산 자료, 시험 문의와 구독을 정리하고 잔여 여부를 확인했다. 물류 작업 감사 기록과 배포 로그는 보존했다. 신규 Shopify 주문, 고객 알림, 실제 결제·이체·우체국 접수는 없었다. 실사용자 부하와 운영 DB 처리 성능은 이번 결과로 판정할 수 없다.
 
-**남은 확인** · [운영 전환 순서](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230)를 먼저 확인한다. 개발 Shopify에서 시험 주문을 생성할 때는 두 작가의 주문으로 실제 Shopify 이행과 배포된 구매자 화면을 대조한다. 최초 실발송은 [우체국 단건 대조](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking) 대상이다.
+**후속 확인** · 두 작가의 실제 개발 스토어 이행과 구매자 화면은 [#1044 시험](#dev-split-20261230)에서 대조했다. [운영 전환 순서](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230)와 [최초 실발송 단건 대조](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)는 별도 확인 사항이다.
 
 <a id="dev-release-20261230"></a>
 

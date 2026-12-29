@@ -18,8 +18,10 @@ export async function checkParcelTracking({ check, page, context, goto, output, 
     }),
   );
   const requests = [];
+  let lookups = 0;
   page.on("request", (req) => {
     if (/epost\.go\.kr|17track/i.test(req.url())) requests.push(req.url());
+    if (new URL(req.url()).pathname === "/api/track-order") lookups++;
   });
   const paths = ["/account/orders/" + encodeURIComponent(account.order.id), "/order-lookup"];
   for (const path of paths) {
@@ -107,5 +109,52 @@ export async function checkParcelTracking({ check, page, context, goto, output, 
       assert.doesNotMatch(await region.innerText(), /Delivered|Dec 20|In transit/);
     },
   );
+  for (const scenario of ["parcels-cancelled", "parcels-empty"]) {
+    await check("Tracking distinguishes shipments from order history · " + scenario, async () => {
+      setScenario(scenario);
+      await page.setViewportSize({ width: scenario === "parcels-empty" ? 1280 : 320, height: 850 });
+      const previous = lookups;
+      const tracking = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/track-order");
+      await goto("/order-lookup");
+      const response = await tracking;
+      assert.equal(lookups - previous, 1, "One automatic lookup per visit");
+      assert.equal(response.status(), 200);
+      assert.deepEqual((await response.json()).orders, []);
+      assert.equal(await page.getByRole("heading", { name: "No orders to track" }).count(), 1);
+      assert.doesNotMatch(await page.locator("body").innerText(), /No orders found|PRIVATE|LK000000001KR/);
+      const history = page.getByRole("link", { name: "View order history", exact: true });
+      const box = await history.boundingBox();
+      assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= page.viewportSize().width);
+      const accountRequest = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/orders");
+      await history.click();
+      const { orders } = await (await accountRequest).json();
+      const heading = page.getByRole("heading", { name: "My Orders" });
+      await heading.waitFor();
+      assert.equal(new URL(page.url()).pathname, "/account");
+      assert.equal(new URL(page.url()).hash, "#" + await heading.getAttribute("id"));
+      if (scenario === "parcels-cancelled") {
+        assert.equal(orders.length, 1);
+        assert.equal(orders[0].id, account.order.id);
+        assert.equal(orders[0].financialStatus, "REFUNDED");
+        assert.deepEqual(orders[0].packages, []);
+        await page.getByText("Cancelled", { exact: true }).first().waitFor();
+      } else {
+        assert.deepEqual(orders, []);
+      }
+      assert.doesNotMatch(await page.locator("body").innerText(), /active orders?|PRIVATE|LK000000001KR/);
+    });
+  }
+  await check("Order lookup errors allow one retry without showing an empty history", async () => {
+    setScenario("parcels-order-outage");
+    const previous = lookups;
+    await goto("/order-lookup");
+    await page.getByRole("alert").filter({ hasText: /try again/i }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "No orders to track" }).count(), 0);
+    setScenario("parcels");
+    await page.getByRole("button", { name: /Track My Orders/ }).click();
+    await page.getByRole("region", { name: "Shipment tracking" }).waitFor();
+    assert.equal(lookups - previous, 2);
+    assert.equal(await page.getByRole("link", { name: "View order history" }).count(), 1);
+  });
   assert.deepEqual(requests, []);
 }
