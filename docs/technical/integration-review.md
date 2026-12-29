@@ -19,13 +19,19 @@
 
 **구매 전 예상 기간** · [상품 배송 안내](../../app/components/ProductTrustAccordions.tsx)는 기존 FAQ의 [미국 출고 후 7~14영업일 예상](../../lib/config/customer-service.ts)을 미국에만 표시한다. 작가별 준비 기간과 통관 지연은 별도이며, 다른 국가의 예상일은 미확정이다. [검색용 상품 데이터](../../lib/shopify/productSchema.ts)에서도 근거가 없는 일괄 준비 기간과 배송일을 제외했다. [구매 시험](../../tests/browser/purchase.mjs)에서 국가별 상품 링크와 새로고침을 확인한다.
 
+<a id="account-count-20261230"></a>
+
 ### 2026-12-30 · 환불·결제 무효와 배송 표시
 
 [배송 표시 기준](../../lib/orders/orderStatus.ts)을 주문 목록·상세와 두 조회 API에서 공유한다. 전액 환불·결제 무효 주문에는 구매 내역과 재주문 기능을 유지하되 배송 단계를 표시하지 않는다. 이전에는 빈 소포 목록을 일반 주문으로 처리해 진행 단계가 다시 나타났다. 부분 환불은 남은 수량으로 배송을 계속 표시한다. 취소 요청만 접수된 주문에는 취소 확정 표시를 하지 않는다.
 
 주문이 모두 취소·전액 환불·결제 무효이면 배송용 작가 디렉터리와 소포·준비 상태 조회를 생략한다. 한 번에 요청한 주문 ID에 해당하는 행만 사용하고, 공백·대소문자만 다른 중복 송장도 제외한다. 구매자 화면이 사용하지 않는 Shopify 주문 상태 URL은 응답에서 제외했다. 주문 조회 입력 오류는 400으로 응답하며, 분당 5회 제한은 서버 인스턴스별로 적용한다.
 
-[단위 시험](../../tests/unit/account-orders.test.ts)과 [목록·상세 브라우저 시험](../../tests/browser/purchase.mjs)에서 수정 전 오류를 재현한 뒤 재검증했다. 전체 실행 범위와 배포 후 확인할 항목은 [개발 배포 검증 기록](../platform-analysis/VALIDATION.md#dev-release-20261230)에 둔다.
+[계정 상단의 진행 중 주문 수](../../app/account/page.tsx)는 아직 전체 출고가 끝나지 않았고 배송을 표시할 수 있는 주문만 센다. 1건은 `1 active order`로 표시하고 0건이면 배지를 숨긴다. 배포 커밋 `2449ab5c6`으로 [브라우저 시험](../../tests/browser/purchase.mjs)을 실행했을 때 결제 무효 주문 1건의 배송 단계는 사라졌지만 배지에는 1건이 남았다.
+
+목록과 같은 `canShowShipping`을 적용한 뒤 서로 다른 주문 6건을 한 계정에 표시했다. 정상 주문과 일부 환불·일부 출고된 주문을 합쳐 `2 active orders`로 표시했다. 결제 무효, 전액 환불, 취소 확정, 전체 출고 주문도 내역에는 남아 `6 orders on record`로 표시됐다. 결제된 주문에 취소 요청만 들어온 경우에는 확정 전까지 진행 중으로 집계했다.
+
+[단위 시험](../../tests/unit/account-orders.test.ts)과 목록·상세 시험의 실행 범위는 [배포 후 검증 기록](../platform-analysis/VALIDATION.md#preview-verification-20261230)에 둔다.
 
 <a id="kpacket-tracking-link"></a>
 

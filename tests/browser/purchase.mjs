@@ -751,6 +751,7 @@ await check('Order list and details distinguish payment, cancellation, and shipp
  try {
   for (const [financialStatus, cancelled, pending, label] of [
    ['PAID', false, false, null],
+   ['PAID', false, true, 'Cancellation pending'],
    ['PARTIALLY_REFUNDED', false, false, 'Partially refunded'],
    ['VOIDED', false, false, 'Payment voided'],
    ['REFUNDED', false, false, 'Refunded'],
@@ -774,6 +775,10 @@ await check('Order list and details distinguish payment, cancellation, and shipp
      assert.equal(await notice.count(), 0);
     }
     const shippingActive = !cancelled && !['VOIDED', 'REFUNDED'].includes(financialStatus);
+    if (path === '/account') {
+     assert.deepEqual(await page.getByText(/^\d+ active orders?$/).allTextContents(), shippingActive ? ['1 active order'] : [],
+      `Active order count must agree with payment and cancellation state (${financialStatus})`);
+    }
     assert.equal(await page.locator('[aria-current="step"]').count(), shippingActive ? 1 : 0,
      `${path} must only show delivery progress for active purchases (${financialStatus})`);
     if (path === detail) {
@@ -782,10 +787,33 @@ await check('Order list and details distinguish payment, cancellation, and shipp
     }
    }
   }
+  Object.assign(accountOrder, { financialStatus: 'PAID', fulfillmentStatus: 'FULFILLED', cancelledAt: null, cancellationPending: false });
+  await goto('/account');
+  await page.getByText('Order #QA-123', {exact:true}).first().waitFor();
+  assert.equal(await page.getByText(/^\d+ active orders?$/).count(), 0, 'Fulfilled orders stay in history only');
  } finally {
   Object.assign(accountOrder, original);
   delete accountOrder.cancelUntil;
   delete accountOrder.cancellationPending;
+ }
+});
+await check('Account counts active orders separately from all orders on record', async () => {
+ const orders = [
+  {},
+  {financialStatus: 'PARTIALLY_REFUNDED', fulfillmentStatus: 'PARTIALLY_FULFILLED'},
+  {financialStatus: 'VOIDED'},
+  {financialStatus: 'REFUNDED'},
+  {cancelledAt: accountOrder.processedAt},
+  {fulfillmentStatus: 'FULFILLED'},
+ ].map((state, i) => ({...accountOrder, ...state, id: 'gid://shopify/Order/' + (500+i), name: '#QA-' + (500+i)}));
+ const mixedOrders = route => route.fulfill({json: {orders, isSubscribed: false}});
+ await page.route('**/api/orders', mixedOrders);
+ try {
+  await goto('/account');
+  await page.getByText('6 orders on record', {exact: true}).waitFor();
+  assert.deepEqual(await page.getByText(/^\d+ active orders?$/).allTextContents(), ['2 active orders']);
+ } finally {
+  await page.unroute('**/api/orders', mixedOrders);
  }
 });
 await check('Cancellation follows the frozen order deadline and keeps an unconfirmed refund pending',async()=>{

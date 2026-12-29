@@ -65,7 +65,7 @@ export default function AccountProfileCard({
                   <span className="text-stone-300 hidden sm:inline">•</span>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-800 text-xs font-medium border border-orange-200/80">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C77B4A] animate-pulse" />
-                    {activeOrdersCount} active orders
+                    {activeOrdersCount} active {activeOrdersCount === 1 ? "order" : "orders"}
                   </span>
                 </>
               )}

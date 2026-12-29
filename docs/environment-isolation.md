@@ -110,7 +110,7 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 
 - **DB와 Shopify** · `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SHOPIFY_STORE_URL`, `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`은 각 배포 환경의 프로젝트 설정에서 관리한다. 해제 전후 6개씩을 어드민의 `.env.local`과 `.env.live.local`에 각각 대조해 12개 모두 일치했다.
 - **운영 Supabase 연동** · `STORAGE_*`와 `NEXT_PUBLIC_STORAGE_*` 15건은 [Vercel Marketplace](https://vercel.com/docs/marketplace-storage)가 관리한다. 운영 DB 연결을 유지했고 15건 모두 같은 연동에 속하는지 확인했다. 로컬 파일에 복사할 필요가 없다.
-- **다음 배포 시 확인** · 현재 어드민 배포 커밋 `999011748`은 `TRACK17_API_KEY`와 `TRACK17_WEBHOOK_SECRET`을 사용한다. 우체국 전환 코드가 두 환경에 배포되면 사용 여부를 다시 확인한다. 카카오 알림톡 설정과 예약 작업 인증키도 유지했다.
+- **당시 유지한 설정** · 이전 어드민 배포본 `999011748`이 사용하던 [17TRACK 설정](#track17-retirement), 카카오 알림톡 설정과 예약 작업 인증키를 유지했다.
 
 **검증 결과** · 어드민 85건과 홈페이지 25건의 조회 가능한 설정, 로컬 환경 파일 4개, 두 앱의 배포 4건은 변경되지 않았다. 인증·환경 분리·Shopify·알림 관련 어드민 테스트 78개가 통과했다. Git push, 재배포, DB 변경, 키 교체는 진행하지 않았다.
 
@@ -120,9 +120,11 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 
 어드민에서 사용하지 않는 `INQUIRY_REALTIME_ENABLED`를 삭제했다. 로컬 `.env.local`은 59건에서 58건, `.env.live.local`은 54건에서 53건으로 줄었다. 각 파일에서 해당 한 줄만 제거하고 파일 권한을 유지했다.
 
-**어드민 Vercel 직접 등록은 85건에서 83건으로 줄었다.** Preview와 Production에서 각각 한 건을 삭제했다. 환경별로 적용되는 이름은 Development 5개, 일반 Preview 43개, `dev` Preview 45개, Production 57개다. 홈페이지는 25건 그대로다.
+**문의 설정 삭제 직후 어드민 Vercel 직접 등록은 85건에서 83건으로 줄었다.** Preview와 Production에서 각각 한 건을 삭제했다. 이후 [17TRACK 설정을 정리한 결과](#track17-retirement)도 함께 확인한다.
 
-현재 작업 코드와 배포된 코드(홈페이지 `9835fbce7`, 어드민 `999011748`)에서 Vercel 등록 이름을 대조했다. 홈페이지 25건 모두, 어드민 83건 중 59건은 양쪽 버전에서 참조한다. 어드민의 나머지는 운영 Supabase 연동 15건, 배포 버전에서만 쓰는 17TRACK 2건, 카카오 로그인 설정 7건이다.
+배포 전에는 작업 코드와 당시 배포본(홈페이지 `9835fbce7`, 어드민 `999011748`)에서 Vercel 등록 이름을 대조했다. 홈페이지 25건 모두, 어드민 83건 중 59건은 양쪽 버전에서 참조했다. 어드민의 나머지는 운영 Supabase 연동 15건, 이전 배포본에서만 쓰던 17TRACK 2건, 카카오 로그인 설정 7건이다.
+
+**[배포 후 확인](platform-analysis/VALIDATION.md#preview-verification-20261230)** · 두 프로젝트의 Vercel 설정에서 `INQUIRY_REALTIME_ENABLED`가 빠진 상태로 [실시간 문의](platform-analysis/INQUIRY_DELIVERY.md#preview-chat-20261230)를 시험했다.
 
 | 어드민 항목 | 실제 동작 | 관리 방법 |
 | --- | --- | --- |
@@ -133,6 +135,50 @@ Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공�
 **삭제 후 확인** · 어드민 83건과 홈페이지 25건의 조회 가능한 설정이 삭제 전과 일치했다. Secret 원문은 비교하지 않았다. 홈페이지 단위 테스트 177개와 어드민 문의·인증·환경 관련 테스트 112개가 통과했다. 실시간 수신, 연결 실패 시 정기 조회 복구, 이메일 발송 제어는 모의 환경에서 검증했다. 두 앱의 기존 배포 4건은 ID와 READY 상태, 각 사이트의 첫 HTTP 응답 코드가 유지됐다. 재배포는 하지 않았으며 [삭제한 설정은 다음 배포부터 반영된다](https://vercel.com/docs/environment-variables).
 
 **카카오 로그인 확인 범위** · 12월 29일 개발·운영 Supabase 모두 카카오 로그인 요청에 카카오 인증 주소로 302 응답을 보냈다. 각 응답의 앱 식별자는 해당 로컬 REST API 키와 일치했고, 인증 후 돌아갈 주소는 해당 Supabase 프로젝트였다. 카카오에 로그인하거나 [작가 페이지 복귀](../../blank-seoul-admin/app/api/auth/callback/route.ts)까지 실제 계정으로 검증하지 않았다.
+
+<a id="track17-retirement"></a>
+
+### 17TRACK 연동 종료와 Vercel 환경변수 삭제 · 2026-12-30
+
+어드민 Vercel에서 `TRACK17_API_KEY`와 `TRACK17_WEBHOOK_SECRET`을 삭제했다. 각 항목이 Preview와 Production에 함께 적용되던 설정이다. 두 앱의 실행 코드와 로컬 환경 파일 4개에는 두 변수가 없다.
+
+| Vercel 설정 | 삭제 전 | 삭제 후 |
+| --- | ---: | ---: |
+| 어드민 전체 등록 | 83 | 81 |
+| 어드민 Development | 5 | 5 |
+| 어드민 일반 Preview | 43 | 41 |
+| 어드민 `dev` Preview | 45 | 43 |
+| 어드민 Production | 57 | 55 |
+| 홈페이지 전체 등록 | 25 | 25 |
+
+- **삭제 후 대조** · 두 프로젝트를 다시 조회해 17TRACK 등록이 0건임을 확인했다. [우체국](../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking) 설정 10건을 포함해 나머지 등록의 ID·이름·유형·적용 범위·수정 시각이 일치했다. 비밀값 원문은 비교하지 않았다.
+- **배포 상태** · 어드민 `41076eef6`과 홈페이지 `2449ab5c6`의 Preview·Production 배포 4건은 기존 ID와 READY 상태를 유지했다. 운영 어드민 로그인과 홈은 200, 두 Preview는 기존 SSO 보호 화면으로 302를 반환했다. [변경은 새 배포부터 적용된다](https://vercel.com/docs/environment-variables/managing-environment-variables). 이번에 재배포하지 않았다.
+- **삭제 전 시험** · 두 변수를 제외한 환경에서 어드민 단위 시험 34건, 홈페이지 단위 시험 44건과 [구매자 소포 화면 시험](../tests/browser/parcel-tracking.mjs) 3건이 통과했다. 모의 송장으로 계정·주문 조회의 우체국 링크를 확인했다. 표시 과정에서 브라우저가 배송사에 직접 요청하지 않았다.
+- **공급자 설정** · 01:19 KST 기준 직전 1시간의 어드민 Vercel 요청 로그에서 17TRACK 경로 호출은 관측되지 않았다. 17TRACK 계정의 웹훅과 키는 변경하지 않았다. 예전 연동 코드를 다시 빌드하려면 자격 증명을 별도로 준비해야 한다.
+
+<a id="track17-shared-access"></a>
+
+#### 17TRACK 시험용 URL 정리와 어드민 접근 키 분리
+
+2026-12-30에 어드민 `dev`의 옛 웹훅 경로를 담은 로컬 시험 파일을 삭제했다. 이 주소에 포함된 [Vercel 자동화 접근 키](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)를 홈페이지 문의와 팝빌 TEST에서도 사용하고 있었다. [17TRACK 계정 설정](../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#track17-provider-retirement)을 변경해도 Vercel 키는 유효하다. 아래 이름은 용도를 구별하는 표식이다. 각 키의 권한은 어드민 프로젝트 전체에 적용된다.
+
+| 연결 | 적용 상태와 확인 범위 |
+| --- | --- |
+| 홈페이지 → 어드민 문의 | 홈페이지 Vercel의 `dev` Preview 전용 `ADMIN_API_PROTECTION_BYPASS`를 `storefront-inquiries-dev`로 교체하고 다시 읽어 일치를 확인했다. **2026-12-30 01:33:12 KST 이후 새 배포가 필요하다.** 역방향 캐시 갱신용 `STOREFRONT_API_PROTECTION_BYPASS`는 유지했다. |
+| 팝빌 TEST → 어드민 | [전자세금계산서 TEST 회원 URL](../../blank-seoul-admin/doc/notifications/TAX_INVOICE_REVERSE_ISSUANCE_GUIDE.md#popbill-test-access-20261230)과 로컬 비공개 파일에 `popbill-test-webhook-v2`를 적용했다. 콘솔을 다시 열어 URL과 기존 앱 인증키의 일치를 확인했다. |
+| 기존 공유 키 | `popbill-test-webhook`은 아직 어드민 기본 키다. 현재 배포된 홈페이지 `dev`의 문의 연결을 유지하기 위해 폐기를 보류했다. |
+
+**교체 전후 시험** · 새 키를 주입한 [로컬 문의 프록시](../app/api/inquiries/proxyHelper.ts)와 기존 홈페이지 `dev` 배포가 같은 TEST 문의와 추가 답변을 각각 200으로 읽었다. 시험 대화·메시지·구독·메일 대기열 잔여 건수는 모두 0이었다. 두 앱의 로컬 TEST 빌드에서 옛 경로와 클라이언트가 사라진 것을 확인했다. 옛 웹훅 경로에 대한 어드민 Preview·Production의 GET 401은 [공통 관리자 인증](../../blank-seoul-admin/proxy.ts) 응답이었다.
+
+**외부 등록 확인** · Supabase TEST·운영의 Edge Functions와 시크릿 목록, 두 GitHub 저장소 및 각 환경의 Actions 시크릿·변수 이름, 저장소 웹훅 주소에 17TRACK 관련 항목이 없었다. 비밀값 자체를 비교한 결과는 아니다. 운영 DB의 구 배송 대기열은 모든 상태가 0건이었다. 해당 테이블은 [소포 전환 절차](../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230)에서 보관하므로 개별 삭제하지 않는다.
+
+**정리 후 검증** · 두 앱에서 `npm run build`를 TEST 설정으로 실행했다. `npm run test:unit`은 홈페이지 180건, 어드민 1,695건 모두 통과했다. 홈페이지 `npm run test:purchase -- --parcels` 3건으로 주문 상세·비회원 조회의 우체국 링크와 소포 조회 장애 시 표시를 확인했다. 모의 송장을 사용했고 결제 요청은 0건이었다.
+
+**기존 키 폐기 순서**
+
+1. 사용자가 홈페이지 `dev` Preview를 새 환경변수로 다시 배포한다. 새 배포의 ID와 시각을 확인하고 [문의 조회와 답변 수신](platform-analysis/INQUIRY_DELIVERY.md#preview-chat-20261230)을 시험한다. 같은 커밋이라도 재배포 전후의 ID는 다르다.
+2. 어드민 기본 키를 받는 `VERCEL_AUTOMATION_BYPASS_SECRET`의 다른 사용처를 확인한다. 팝빌 TEST 설정과 두 전용 키가 서로 다른지 확인한 뒤 기존 공유 키만 폐기한다. URL 전체나 키 값은 기록하지 않는다.
+3. 이전 키가 접근 보호를 통과하지 못하는지 확인하고 문의와 팝빌 TEST 인증을 재검사한다. 예전 환경변수를 포함한 배포로 되돌릴 때는 현재 설정으로 다시 빌드한다.
 
 ### 주문 도구와 로그인 로그 · 2026-12-30
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/components/AuthProvider";
+import { canShowShipping } from "@/lib/orders/orderStatus";
 import { useAccountOrders } from "@/lib/orders/useAccountOrders";
 import { useMyCoupons } from "@/lib/hooks/useMyCoupons";
 
@@ -60,7 +61,7 @@ function AccountContent() {
       .join(" ") || "Collector";
 
   const activeOrdersCount = orders.filter(
-    (o) => o.fulfillmentStatus !== "FULFILLED" && !o.cancelledAt
+    (order) => order.fulfillmentStatus !== "FULFILLED" && canShowShipping(order)
   ).length;
 
   const handleCopyCode = (code: string) => {
