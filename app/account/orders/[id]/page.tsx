@@ -300,7 +300,7 @@ function ReorderButton({ order }: { order: MappedOrder }) {
       className="w-full py-3 px-4 bg-orange-500 hover:bg-orange-600 text-white font-semibold 
         rounded-xl transition-all shadow-sm hover:shadow-md flex items-center justify-center gap-2"
     >
-      🔄 Reorder This Box
+      🔄 Reorder Items
     </button>
   );
 }

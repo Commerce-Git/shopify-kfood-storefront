@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCancellationWindows } from "@/lib/orders/cancellationWindows";
 import { cancelOrder, adminGraphQL } from "@/lib/shopify/admin";
-import { COUPON_CONFIG, generateCouponCode } from "@/lib/coupon-config";
+import { COUPONS_ENABLED, COUPON_DISCOUNT_LABEL, COUPON_CONFIG, generateCouponCode } from "@/lib/coupon-config";
 import {
   sendCouponConfirmationEmail,
   sendOrderCancellationEmail,
@@ -16,7 +16,7 @@ import { verifyOrderLookupEmail } from "@/lib/security/orderOwnership";
 
 /**
  * 취소된 주문에서 사용된 리뷰 쿠폰을 감지하고, 새 쿠폰을 자동 발급합니다.
- * 비동기로 실행되며 (fire-and-forget), 실패해도 취소 결과에 영향을 주지 않습니다.
+ * 재발급 실패는 이미 확정한 취소 결과에 영향을 주지 않습니다.
  */
 async function handleCouponReplacement(shopifyOrderGid: string) {
   try {
@@ -115,18 +115,13 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
       .eq("id", review.id);
 
     // 6. 새 쿠폰 이메일 발송 (@/emails 통합 모듈 사용)
-    const discountLabel =
-      COUPON_CONFIG.discountType === "percentage"
-        ? `${COUPON_CONFIG.discountValue}% OFF`
-        : `$${COUPON_CONFIG.discountValue} OFF`;
-
     const emailTo = customerEmail || review.customer_email;
 
     await sendCouponConfirmationEmail({
       to: emailTo,
       customerName: review.customer_name.split(" ")[0],
       couponCode: newCouponCode,
-      discountLabel,
+      discountLabel: COUPON_DISCOUNT_LABEL,
       expiresAt: couponExpiresAt.toISOString(),
       reviewToken: review.token,
     });
@@ -272,7 +267,7 @@ export async function POST(request: Request) {
     }
 
     // 3. 쿠폰 재발급
-    await handleCouponReplacement(shopify_order_id);
+    if (COUPONS_ENABLED) await handleCouponReplacement(shopify_order_id);
 
     // 4. 취소 확인 이메일 발송
     const emailTo = user.email;

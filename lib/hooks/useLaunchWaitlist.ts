@@ -1,195 +1,99 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/errors";
+import { readStoredValue, writeStoredValue } from "@/lib/browser-storage";
+import { notifyStorageChanged, useStoredValue } from "./useStoredValue";
+import { ACCOUNT_STORAGE_OWNER, WAITLIST_STORAGE_KEY } from "@/lib/security/account-storage";
 
-import { useState, useEffect, useCallback, useRef } from "react";
-import { useAuth } from "@/app/components/AuthProvider";
-
-export const LAUNCH_WAITLIST_STORAGE_KEYS = {
-  REGISTERED: "blank_seoul_waitlist_registered",
-  EMAIL: "blank_seoul_waitlist_email",
-} as const;
-
-const STORAGE_KEY_REGISTERED = LAUNCH_WAITLIST_STORAGE_KEYS.REGISTERED;
-const STORAGE_KEY_EMAIL = LAUNCH_WAITLIST_STORAGE_KEYS.EMAIL;
-
-export interface WaitlistItem {
+interface WaitlistItem {
   title: string;
   variantTitle?: string;
   price?: string;
 }
 
-export function useLaunchWaitlist(enabled = true) {
-  const { user } = useAuth();
-  const [email, setEmail] = useState("");
-  const [isRegistered, setIsRegistered] = useState(false);
-  const [registeredEmail, setRegisteredEmail] = useState("");
+/** The card mounts after authentication settles and remounts on account changes. */
+export function useLaunchWaitlist(owner: string | null, accountEmail: string) {
+  const storedEmail = useStoredValue(WAITLIST_STORAGE_KEY);
+  const storedOwner = useStoredValue(ACCOUNT_STORAGE_OWNER);
+  // A server lookup or a blocked storage write belongs only to the mounted form.
+  const [localResult, setLocalResult] = useState<string | null | undefined>();
+  const savedForOwner = storedOwner === owner ? storedEmail : null;
+  const registeredEmail = localResult === undefined ? savedForOwner : localResult;
+  const [draft, setDraft] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isSuccess, setIsSuccess] = useState(false);
-  const isManualEditRef = useRef(false);
+  const submission = useRef<AbortController | null>(null);
+  const email = draft ?? registeredEmail ?? accountEmail;
 
-  // Sync state from localStorage and user auth
-  const syncFromStorage = useCallback(() => {
-    try {
-      const storedRegistered = localStorage.getItem(STORAGE_KEY_REGISTERED);
-      const storedEmail = localStorage.getItem(STORAGE_KEY_EMAIL);
+  useEffect(() => () => submission.current?.abort(), []);
 
-      if (storedRegistered === "true" && storedEmail) {
-        setIsRegistered(true);
-        setRegisteredEmail(storedEmail);
-        setEmail(storedEmail);
-      } else if (user?.email) {
-        setEmail(user.email);
-      } else if (storedEmail) {
-        setEmail(storedEmail);
-      }
-    } catch {
-      // Ignore localStorage read errors
+  useEffect(() => {
+    if (!accountEmail || registeredEmail || draft !== null) return;
+    const controller = new AbortController();
+    // Skip a mount that is immediately cleaned up (including Strict Mode replays).
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const response = await fetch(`/api/launch-waitlist?email=${encodeURIComponent(accountEmail)}`, {
+          signal: controller.signal,
+        });
+        const data = response.ok ? await response.json() : null;
+        if (data?.registered && !controller.signal.aborted) setLocalResult(accountEmail);
+      } catch { /* An unavailable lookup must not prevent an explicit signup. */ }
+    });
+    return () => controller.abort();
+  }, [accountEmail, registeredEmail, draft]);
+
+  function saveRegistration(address: string | null) {
+    if (readStoredValue(ACCOUNT_STORAGE_OWNER) === owner && writeStoredValue(WAITLIST_STORAGE_KEY, address)) {
+      setLocalResult(undefined);
+      notifyStorageChanged();
+    } else {
+      setLocalResult(address);
     }
-  }, [user?.email]);
+  }
 
-  useEffect(() => {
-    if (!enabled) return;
-    syncFromStorage();
+  function editEmail() {
+    setDraft(registeredEmail ?? accountEmail);
+    saveRegistration(null);
+    setError(null);
+  }
 
-    // Listen for storage events across tabs
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY_REGISTERED || e.key === STORAGE_KEY_EMAIL) {
-        syncFromStorage();
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
-  }, [enabled, syncFromStorage]);
-
-  // Check if logged-in user is already subscribed on Shopify/DB
-  useEffect(() => {
-    if (!enabled) return;
-    const targetEmail = user?.email?.trim()?.toLowerCase();
-    if (!targetEmail) return;
-
-    if (isManualEditRef.current) return;
-
-    const storedRegistered = localStorage.getItem(STORAGE_KEY_REGISTERED);
-    const storedEmail = localStorage.getItem(STORAGE_KEY_EMAIL)?.trim()?.toLowerCase();
-
-    if (storedRegistered === "true" && storedEmail === targetEmail) {
+  async function submitWaitlist(items: WaitlistItem[]) {
+    if (submission.current) return;
+    const address = email.trim().toLowerCase();
+    if (!address || !address.includes("@")) {
+      setError("Please enter a valid email address.");
       return;
     }
-
-    let isMounted = true;
-    fetch(`/api/launch-waitlist?email=${encodeURIComponent(targetEmail)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!isMounted || isManualEditRef.current) return;
-        if (data.registered) {
-          setIsRegistered(true);
-          setRegisteredEmail(targetEmail);
-          setEmail(targetEmail);
-          try {
-            localStorage.setItem(STORAGE_KEY_REGISTERED, "true");
-            localStorage.setItem(STORAGE_KEY_EMAIL, targetEmail);
-            window.dispatchEvent(new Event("blank_seoul_waitlist_updated"));
-          } catch {}
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, [enabled, user?.email]);
-
-  const submitWaitlist = useCallback(
-    async (items: WaitlistItem[], emailOverride?: string) => {
-      const targetEmail = (emailOverride || email || user?.email || "").trim().toLowerCase();
-
-      if (!targetEmail || !targetEmail.includes("@")) {
-        setError("Please enter a valid email address.");
-        return { success: false, error: "Please enter a valid email address." };
-      }
-
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const res = await fetch("/api/launch-waitlist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: targetEmail,
-            items: items.map((i) => ({
-              title: i.title,
-              variantTitle: i.variantTitle,
-              price: i.price,
-            })),
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || "Failed to reserve priority access.");
-        }
-
-        setIsSuccess(true);
-        setIsRegistered(true);
-        setRegisteredEmail(targetEmail);
-        setEmail(targetEmail);
-
-        try {
-          localStorage.setItem(STORAGE_KEY_REGISTERED, "true");
-          localStorage.setItem(STORAGE_KEY_EMAIL, targetEmail);
-          // Dispatch custom event for intra-window synchronization
-          window.dispatchEvent(new Event("blank_seoul_waitlist_updated"));
-        } catch {}
-
-        isManualEditRef.current = false;
-        return { success: true };
-      } catch (err: unknown) {
-        const msg = errorMessage(err, "Something went wrong. Please try again.");
-        setError(msg);
-        return { success: false, error: msg };
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [email, user?.email]
-  );
-
-  // Intra-window event listener
-  useEffect(() => {
-    if (!enabled) return;
-    const handleCustomUpdate = () => {
-      syncFromStorage();
-    };
-
-    window.addEventListener("blank_seoul_waitlist_updated", handleCustomUpdate);
-    return () => window.removeEventListener("blank_seoul_waitlist_updated", handleCustomUpdate);
-  }, [enabled, syncFromStorage]);
-
-  const editEmail = useCallback(() => {
-    isManualEditRef.current = true;
-    setIsRegistered(false);
-    setIsSuccess(false);
+    const controller = new AbortController();
+    submission.current = controller;
+    setDraft(address);
+    setIsLoading(true);
+    setError(null);
     try {
-      localStorage.removeItem(STORAGE_KEY_REGISTERED);
-      window.dispatchEvent(new Event("blank_seoul_waitlist_updated"));
-    } catch {}
-  }, []);
+      const response = await fetch("/api/launch-waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: address,
+          items: items.map(({ title, variantTitle, price }) => ({ title, variantTitle, price })),
+        }),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Could not join the waitlist. Please try again.");
+      }
+      if (!controller.signal.aborted) saveRegistration(address);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(errorMessage(cause, "Please try again."));
+    } finally {
+      submission.current = null;
+      if (!controller.signal.aborted) setIsLoading(false);
+    }
+  }
 
-  return {
-    email,
-    setEmail,
-    isRegistered,
-    registeredEmail,
-    isLoading,
-    isSuccess,
-    error,
-    isLoggedIn: !!user?.email,
-    userEmail: user?.email || null,
-    submitWaitlist,
-    editEmail,
-  };
+  return { email, setEmail: setDraft, registeredEmail, isLoading, error, submitWaitlist, editEmail };
 }

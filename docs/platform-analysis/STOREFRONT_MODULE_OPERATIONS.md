@@ -29,7 +29,7 @@ M04는 한국 제조 상품 사업 방향 아래 구매자가 Shopify 카탈로�
 
 - **R01 헤드리스 아키텍처 연결**: R01("프론트는 Shopify 헤드리스 프로젝트다")에 따라 Next.js 기반 헤드리스 프론트엔드로 구현되어 있다. Storefront GraphQL API를 통해 카탈로그 탐색(`M04-F001`)과 장바구니/체크아웃 생성(`M04-F002`)을 분리 수행하며, 구매자 여정 B01(발견·탐색) → B02(상세·옵션 확인) → B05(장바구니·Shopify 결제 인계)를 클라이언트에서 책임진다. 후속 개발 게이트웨이 테스트 결제/주문 생성은 확인됐다. 현재 로컬 검증·과거 외부 검증·미검증인 운영 실제 청구는 [구매 원본](../technical/integration-review.md#order-lifecycle-verification)에서 구분한다.
 - **M04-F001 상품 탐색 (B01, B02)**: 홈, 컬렉션, 작가 디렉터리, 상품 상세 화면에서 Shopify에 게시된 상품 카탈로그와 작가 스토리, 옵션/가격/가용성 정보를 제공한다. 상품의 한국 제조 여부를 확인하는 필드나 필터는 [카탈로그 쿼리](../../lib/shopify/queries.ts#L68)에서 확인되지 않았다. Shopify 게시 상태는 관리자 승인이나 한국 제조 확인의 증거가 되지 않는다. **[확인한 코드 사실]**
-- **M04-F002 장바구니 (B05)**: 장바구니 담기, 수량/옵션 변경, 장바구니 보관·복원, 쿠폰 적용 후 Shopify Storefront API의 `cartCreate`를 통해 `checkoutUrl`로 이동시킨다.
+- **M04-F002 장바구니 (B05)** — 장바구니 담기, 수량·옵션 변경, 보관·복원과 결제 진입을 담당한다. Shopify의 `cartCreate` 응답과 현재 배송 국가·장바구니를 대조한 뒤 `checkoutUrl`로 이동한다.
 - **B01 발견·탐색**: 구매자가 [app/page.tsx](../../app/page.tsx) 홈 쉘프, [app/collections/page.tsx](../../app/collections/page.tsx), [app/artists/page.tsx](../../app/artists/page.tsx)를 통해 작품 및 제작 스튜디오를 확인한다.
 - **B02 상세·옵션·조건 확인** — [상품 상세](../../app/product/[handle]/page.tsx)에서 선택한 옵션의 검증된 단가와 구매 가능 여부, 매장 전체 리뷰, 배송·반품 정책을 확인한다.
 - **B05 장바구니·결제 이동**: [app/components/CartDrawer.tsx](../../app/components/CartDrawer.tsx) 또는 [app/cart/page.tsx](../../app/cart/page.tsx)에서 주문 내역을 확인하고 결제창으로 이동한다.
@@ -50,6 +50,7 @@ flowchart TD
   end
   subgraph Edge_BFF ["Storefront BFF / Next.js"]
     Quote["app/api/market/cart-prices/route.ts"]
+    Market["GET /api/market"]
     Sale["lib/cart/availability.ts"]
     CompAPI["app/api/cart-companions/route.ts"]
     ApiLib["lib/shopify/api.ts"]
@@ -71,19 +72,21 @@ flowchart TD
   Quote --> Sale --> SupaDB
   CartUI --> CartProv
   CartUI --> CompAPI --> ApiLib
-  CartUI -->|useCartCheckout| ShopifySF
-  ShopifySF -->|checkoutUrl| ShopifyCheckout
+  CartUI -->|cartCreate| ShopifySF
+  ShopifySF -->|장바구니 응답| CartUI
+  CartUI -->|배송 국가 재확인| Market
+  CartUI -->|검증 후 checkoutUrl 이동| ShopifyCheckout
 ```
 
 ### 2.1 상품 탐색 경로 (M04-F001)
 - **홈 화면 (`app/page.tsx`)**:
-  - 읽기: [lib/shopify/api.ts](../../lib/shopify/api.ts)의 `getProductsPage({ first: 50 })`로 홈 미리보기를 조회한다. 전체 카탈로그 목록과 구분한다. API 판본·캐시 설정은 실제 공통 fetch 구현을 따른다.
-  - 홈의 작가 영역은 배송 국가와 무관하게 [DB 등록 작가 목록](../../lib/artist-directory.ts)을 사용한다.
+  - 읽기: [lib/shopify/api.ts](../../lib/shopify/api.ts)의 `getShelfProducts(country)`로 배송 국가별 최신 상품 50개를 조회한다. 전체 카탈로그 목록과 구분한다. API 판본·캐시 설정은 실제 공통 fetch 구현을 따른다.
+  - 홈의 작가 영역은 배송 국가와 무관하게 [DB 등록 작가 목록](../../lib/artist-directory.ts)을 사용하며 [12명씩 이어서 표시한다](../../app/api/artists/spotlight/route.ts).
   - 모드 분기: `isStoreLive()`가 `false`(preview)이면 상단 프리런칭 매니페스토 배너 노출.
 - **컬렉션 허브/목록 (`app/collections/page.tsx`, `app/collections/[handle]/page.tsx`)**:
   - 읽기: 전체 목록은 `getProductsPage({ first: 48, after })`, 개별 컬렉션은 `getCollectionByHandle(targetHandle, { first: 48, after })`와 다음 페이지 링크를 사용한다. 상위 컬렉션은 하위 컬렉션별 12개 미리보기다. **[확인한 코드 사실]**
 - **작가 디렉터리 (`app/artists/page.tsx`, `app/artists/[slug]/page.tsx`)**:
-  - 공개 상품이 없는 등록 작가도 이름순으로 표시한다. [작가 상세](../../app/artists/[slug]/page.tsx)에서만 배송 국가별 상품 수를 표시하고 48개씩 보여 준다. [조회 및 캐시 기준](../technical/cache-architecture.md#작가-목록-및-상세--2026-12-17)을 따른다.
+  - 공개 상품이 없는 등록 작가도 이름순으로 48명씩 표시하고 전체 목록에서 검색한다. [작가 상세](../../app/artists/[slug]/page.tsx)에서만 배송 국가별 상품 수를 표시하고 48개씩 보여 준다. [조회 및 캐시 기준](../technical/cache-architecture.md#작가-목록-및-상세)을 따른다.
 - **상품 상세 (`app/product/[handle]/page.tsx`)**:
   - 읽기: `getProductByHandle(handle)`로 상세 정보·이미지·옵션 획득. [app/components/ProductInteractive.tsx](../../app/components/ProductInteractive.tsx)에서 옵션을 처리하고 등록된 작가의 프로필·팔로우만 제공한다. 판매자가 미등록이어도 홈·검색·컬렉션·상품 상세의 상품 노출과 본사 상품 문의는 유지한다. Supabase `reviews` 테이블에서 상품별 필터(`product_id` 등) 없이 매장 전체의 승인된 리뷰(최신 50건, 5분 ISR 캐시)를 조회해 UI에 "Store Reviews"로 표시하며 단일 상품 JSON-LD에는 미포함(구매자 신뢰 데이터 경계). **[확인한 코드 사실]**
   - [판매 조건 조회](../../lib/cart/sale-rows.ts) 결과를 일반 구매 버튼과 하단 구매 버튼, 상품 구조화 데이터에 함께 사용한다. 사진과 URL은 가격 검증이 끝나지 않아도 유지한다.
@@ -92,10 +95,12 @@ flowchart TD
 - **장바구니 상태 관리 (`app/components/CartProvider.tsx`)**:
   - 쓰기/읽기: 브라우저 `localStorage`의 `blank-seoul-cart` 키 사용. React 19 `useSyncExternalStore`([lib/hooks/useStoredValue.ts](../../lib/hooks/useStoredValue.ts))를 통해 탭·컴포넌트 간 동기화. **[확인한 코드 사실]**
   - [장바구니 담기](../../app/components/useCartActions.ts)는 상품 상세·찜·재주문·추천에서 선택한 옵션의 가격과 수량을 확인한다. 담지 못한 상품의 이유와 가능한 조치를 표시한다.
-- **결제 실행 (`app/cart/_hooks/useCartCheckout.ts`)**:
-  - 실행 조건: `isStoreLive()`가 `true`이고 장바구니 아이템이 1개 이상일 때만 동작. preview 모드에서는 결제 버튼 대신 [app/components/PrelaunchWaitlistCard.tsx](../../app/components/PrelaunchWaitlistCard.tsx) 대기열 등록 폼 렌더링. **[확인한 코드 사실]**
-  - 백업 쓰기: Shopify 응답 검증에 성공한 뒤 `backupToStorageOnly`로 이탈 복원용 백업을 저장한다. 실패 때 장바구니를 먼저 비우지 않는다. **[확인한 코드 사실]**
-  - Shopify 결제 생성: `storefrontFetch(CREATE_CART)`에 20초 제한·no-store를 적용하고 `checkoutDestination`에서 행·수량·가격·경고·쿠폰과 기존 장바구니의 변경 여부를 확인한 후 `window.location.assign`으로 이동한다. 실행 잠금과 실패/뒤로가기 복구를 갖춘다. **[확인한 코드 사실]**
+  - [옵션 목록](../../app/cart/_hooks/useCartVariants.ts)은 장바구니 방문 중에 같은 국가에서 재사용한다. [가격과 수량 확인](../technical/cache-architecture.md#배송-국가와-구매-가격)은 별도로 수행한다.
+- **[결제 실행](../../app/cart/_hooks/useCartCheckout.ts)**
+  - 판매 중인 매장에서 서로 다른 옵션 1~250개를 한 번에 처리한다. 초과 시 전체 내역을 유지하고 조정을 요청한다. 미리보기는 [대기 등록](../../app/components/PrelaunchWaitlistCard.tsx)만 제공한다.
+  - 같은 화면의 연속 클릭을 막고, Web Locks 지원 브라우저에서는 같은 출처의 다른 탭과도 동시 실행을 막는다. 이미 열린 결제창이나 다른 기기까지 잠그지는 않는다.
+  - 결제 직전 가격·수량 확인, Shopify 장바구니 생성, 현재 배송 국가 확인에 각각 15초·20초·5초 제한을 둔다. [응답 검사](../../lib/cart/checkout.ts)에서 국가·옵션·수량·USD 단가가 다르거나 오류·경고가 있으면 이동을 중단한다.
+  - [백업과 이동](../../lib/cart/backup.ts)은 마지막으로 로컬 장바구니를 다시 읽어 같은 구성인지 확인한다. 백업 저장 후 장바구니를 비우고 `window.location.assign`을 호출한다.
 
 ---
 
@@ -106,7 +111,7 @@ flowchart TD
 | **C02 상품 판매 준비** | M03/M02 → Shopify → M04 | Shopify GraphQL 쿼리를 통해 Shopify 카탈로그에 게시된(published) 상품만 수신 ([lib/shopify/api.ts](../../lib/shopify/api.ts)). | M04는 Admin 승인 상태나 한국 제조 여부를 직접 조회하지 않음. Shopify 게시 상태는 관리자 승인이나 한국 제조 확인의 증거가 되지 않으며, 오직 카탈로그 노출 기준으로만 소비함. **[확인한 코드 사실]** (한국 제조 확인 기준은 Q01 **[정책 미결정]**, 상품 승인은 M03 책임) |
 | **C03 판매량·가격 반영** | M03 → Shopify·Supabase → M04 | 국가별 Shopify 진열 정보를 읽고 상세·담기·결제 직전에 [판매 조건](../../lib/cart/availability.ts)을 대조한다. | 판매 보류·옵션 수량과 [가격 검증값](../../../blank-seoul-admin/doc/interface-contract.md#5-가격-규칙)을 반영한다. 검사만으로 재고가 예약되지는 않는다. |
 | **C06 출고·고객 표시** | M06 → M07 → Shopify/M05 → M04/구매자 | M04 자체는 결제 후 화면을 다루지 않으며, M05 [app/api/orders/route.ts](../../app/api/orders/route.ts)가 주문 상태 및 분할 패키지 추적을 전담 ([app/components/OrderPackageCard.tsx](../../app/components/OrderPackageCard.tsx)). | M04의 책임은 `checkoutUrl` 인계에서 종료. 결제 완료 이후 주문 추적과 배송 패키지 표시는 M05의 책임임. **[확인한 코드 사실]** |
-| **M01 계정 인증 경계** | M01 (Supabase Auth) ↔ M04 | 탐색과 장바구니 조작은 비로그인(게스트) 상태로 허용. [app/cart/page.tsx](../../app/cart/page.tsx)의 보유 쿠폰 조회(`/api/my-coupons`) 시에만 로그인 이메일 검증. | 장바구니는 사용자 계정이 아닌 브라우저 localStorage에 귀속됨. 계정 전환 시 장바구니 자동 병합 메커니즘 없음. **[확인한 코드 사실]** |
+| **M01 계정 인증 경계** | M01 (Supabase Auth) ↔ M04 | 비회원도 탐색·장바구니 조작이 가능하다. 쿠폰 중지 중에는 로그인 여부와 관계없이 계정·장바구니가 쿠폰 목록을 요청하지 않는다. | 브라우저 localStorage에 담긴 장바구니를 사용한다. 계정 전환 시 계정별 장바구니를 자동 병합하지 않는다. |
 | **M03 상품·판매량 경계** | M03 (Admin 상품 원장) → M04 | M03이 `master_products`에 등록하고 Shopify에 동기화한 카탈로그를 M04가 읽기 전용으로 소비. | M04는 상품 원장이나 재고를 변경할 수 없으며, 메타데이터 누락 시 프론트 자체 보정 불가. **[확인한 코드 사실]** |
 | **M05 주문 관리 경계** | M04 (`checkoutUrl`) → Shopify → M05 | M04는 결제창 URL로 구매자를 이동시키며, 결제 성공 후 Shopify 주문 웹훅 수신 및 주문 레코드 생성은 M05가 담당. | M04는 결제 완료 여부를 직접 수신하거나 인지하지 못함. **[확인한 코드 사실]** |
 
@@ -120,10 +125,10 @@ flowchart TD
 2. **옵션 및 재고 변경 (품절 발생)**:
    - 판매할 수 없는 옵션은 구매 버튼을 비활성화한다. 가격 검증 중인 옵션은 품절과 구분한다.
    - 장바구니를 열거나 결제할 때 다시 조회한다. 수량이 줄면 원래 수량을 유지하고 구매자가 수정할 때까지 결제를 멈춘다.
-3. **쿠폰 코드 적용**:
-   - 영향: [app/cart/_components/CartCouponDrawer.tsx](../../app/cart/_components/CartCouponDrawer.tsx)에서 쿠폰 적용 시 `CREATE_CART`의 `discountCodes` 배열로 전달됨. `useCartCheckout.ts#L56`에 `userErrors` 수신 시 중단 로직이 구현되어 있으나, 잘못되거나 만료된 쿠폰 입력 시 Shopify API가 실제로 `userErrors`를 반환하여 결제를 차단하는지는 라이브 연동에서 검증되지 않음. **[확인한 코드 사실]** (코드 핸들러) / **[실행하지 않은 검증]** (Shopify 실제 오류 반환)
-4. **`cartCreate` 호출 및 `checkoutUrl` 이동**:
-   - 영향: `window.location.href`로 외부 도메인(Shopify) 이동. 이동 직전 로컬스토리지 백업이 저장되고 카트 본체는 삭제됨. **[확인한 코드 사실]**
+3. **리뷰 보상과 쿠폰**
+   - [현재 운영 설정](../../OPERATIONS.md#reviews-and-coupons)에 따라 보상 없이 리뷰를 받는다. 결제 시 할인 코드 입력값과 조회 필드를 생략한다.
+4. **Shopify 결제창 이동**
+   - [현재 배송 국가](../../app/api/market/route.ts)를 다시 읽는 동안 다른 탭에서 수정한 상품은 그대로 둔다. 배송 국가나 상품 구성이 달라지면 수정된 내용을 검토하고 다시 결제할 수 있다.
 5. **원산지 및 배송·반품 정책 데이터 경계 (B02)**:
    - 원산지 표시: [app/product/[handle]/page.tsx#L110](../../app/product/[handle]/page.tsx#L110)의 JSON-LD는 `countryOfOrigin: South Korea`로 고정되어 있으나, 카탈로그 쿼리는 제조국 속성을 검증하지 않으므로 Q01의 정책 미결정 사항이 확정 정보로 노출되는 불일치 공백이 존재함. **[확인한 코드 사실]**
    - 배송·반품 일치화: 상품 상세 JSON-LD, PDP UI 팝오버([ProductTrustAccordions.tsx](../../app/components/ProductTrustAccordions.tsx)), 반품 정책([returns/page.tsx](../../app/policies/returns/page.tsx)), 배송 정책([shipping/page.tsx](../../app/policies/shipping/page.tsx)) 및 FAQ([FAQ.tsx](../../app/components/FAQ.tsx)) 간의 정책 불일치를 Etsy 표준 모델(7~14 영업일 배송 `transitTime: 7-14d`, 30일 이내 반품 접수 가능하되 단순 변심 반송비 구매자 부담 `ReturnFeesCustomerResponsibility`, 파손/불량 100% 무반송 보증)로 일치화 완료함. **[코드 수정 완료 — 2026-09-24]**
@@ -140,8 +145,8 @@ flowchart TD
 
 ### 5.1 대표 시나리오 (조건, 기대 결과, 확인 상태, 확인 위치/증상)
 1. **정상 구매 진입 (R01, B01 → B02 → B05)**:
-   - 조건: Live 모드에서 구매자가 홈/컬렉션 상품 선택 후 PDP에서 옵션 선택, 장바구니 담기, "Proceed to Checkout" 클릭.
-   - 상세·담기·결제 직전에 판매 조건을 확인하고 [cartCreate 응답](../../lib/cart/checkout.ts)을 검증한 뒤 결제 화면으로 이동한다.
+   - 판매 모드에서 상품을 고르고 옵션을 담은 뒤 결제를 선택한다.
+   - [판매 조건과 결제 직전 재확인](../technical/integration-review.md#checkout-integrity)을 거쳐 Shopify로 이동한다.
    - 상태: 클라이언트 컴포넌트/훅 호출 연결은 **[확인한 코드 사실]**, 실제 결제창 랜딩, 최종 금액 일치 및 결제 완료까지의 E2E 흐름은 **[실행하지 않은 검증]**.
    - 변경·장애 시 확인할 위치 및 증상:
      - 증상: 장바구니에서 결제 버튼 미동작 또는 에러 모달 발생.
@@ -163,23 +168,13 @@ flowchart TD
    - 장애/경합 시 확인할 위치 및 증상:
      - 증상: 장바구니 표시 금액과 Shopify 체크아웃 금액 불일치, 또는 결제 버튼 클릭 시 오류 메시지 표시.
      - 위치: [app/cart/_hooks/useCartCheckout.ts](../../app/cart/_hooks/useCartCheckout.ts), Shopify 카탈로그 단가.
-4. **장바구니 복원 (Cart Abandonment Recovery)**:
-   - 조건: 체크아웃 이동 후 결제 미완료 상태에서 1시간 이내에 `/cart` 재방문.
-   - 기대 결과: 로컬스토리지 `blank-seoul-checkout-backup`이 감지되어 [app/cart/_components/CartBackupModal.tsx](../../app/cart/_components/CartBackupModal.tsx) 팝업 노출 → "Restore My Cart" 클릭 시 기존 상품 복원.
-   - 상태: 백업 저장 및 모달 복원 코드는 **[확인한 코드 사실]**, 세션 만료 및 실제 사용자 복원 E2E는 **[실행하지 않은 검증]**.
-   - 장애 시 확인할 위치 및 증상:
-     - 증상: 결제창 이탈 후 재방문 시 장바구니가 비어 있고 복원 모달이 뜨지 않음.
-     - 위치: [app/components/CartProvider.tsx](../../app/components/CartProvider.tsx) (`BACKUP_STORAGE_KEY`, 1시간 만료 체크), 브라우저 localStorage.
-5. **Shopify userErrors 및 결제 중단 (Checkout Failure & Interruption)**:
-   - 조건 A (잘못된 쿠폰 / API 오류): 만료·잘못된 쿠폰 입력 또는 필수 필드 누락으로 `cartCreate` 응답에 `userErrors` 반환.
-     - 기대 결과: [useCartCheckout.ts#L56](../../app/cart/_hooks/useCartCheckout.ts#L56)에서 첫 번째 에러 메시지를 `error` 상태에 설정하고 리다이렉트 중단.
-     - 상태: 에러 핸들링 코드는 **[확인한 코드 사실]**, 쿠폰/필드 오류 시 Shopify 실제 반환 스펙 검증은 **[실행하지 않은 검증]**.
-   - 조건 B (결제 중단 / 네트워크 오류): 결제 API 호출 중 네트워크 단절 또는 브라우저 창 이탈.
-     - 기대 결과: 네트워크 실패 시 `useCartCheckout.ts#L69` catch 블록에서 `isRedirecting: false`로 롤백하고 에러 표시. 결제창 이동 후 이탈 시에는 장바구니 본체는 비워져 있고 백업만 유지됨.
-     - 상태: 예외 catch 처리는 **[확인한 코드 사실]**, 결제 이탈 후 전환율 및 재시도 UX 검증은 **[실행하지 않은 검증]**.
-   - 장애 시 확인할 위치 및 증상:
-     - 증상: 결제 버튼 클릭 시 리다이렉트되지 않고 상단에 붉은색 에러 텍스트 표시.
-     - 위치: [app/cart/_hooks/useCartCheckout.ts](../../app/cart/_hooks/useCartCheckout.ts), [app/cart/_components/CartCouponDrawer.tsx](../../app/cart/_components/CartCouponDrawer.tsx).
+4. **장바구니 복원**
+   - 결제창 이동 후 1시간 이내에 `/cart`로 돌아오면 [복원 안내](../../app/cart/_components/CartBackupModal.tsx)를 표시한다. 실제 결제 완료 여부는 이 화면에서 알 수 없다.
+   - 구매자가 복원을 선택하면 이후에 담은 상품과 병합하고 판매 조건을 다시 확인한다. 복원·거절 시 현재 안내와 일치하는 백업만 소비한다.
+   - [백업 검사](../../tests/unit/cart-purchase.test.ts)는 저장·비우기·이동 호출·복원 실패를 다룬다. 이동 후 Shopify 페이지의 로딩 성공은 별도 확인 대상이다.
+5. **Shopify 오류와 결제 중단**
+   - `cartCreate`의 사용자 오류, 경고, 일부 수량만 수락된 경우 이동을 막는다. 가격·수량 변경 시 [장바구니 상태 안내](../../app/components/BagPriceStatus.tsx)에서 수정할 항목을 확인한다.
+   - [브라우저 검사](../../tests/browser/checkout-integrity.mjs)에서 국가 변경, 마지막 국가 조회 실패, 동시 결제, 통신 중단 후 재시도, 뒤로가기와 복원을 모의 검증했다. 실제 결제와 이탈률은 측정하지 않았다.
 6. **주문 및 배송 상태 고객 표시 (C06, M05/M07 경계)**:
    - 조건: 결제 완료 후 고객이 내 계정 주문 목록([app/account/page.tsx](../../app/account/page.tsx))에 접근.
    - 기대 결과: M04의 책임은 `checkoutUrl` 이동으로 종료되며, 결제 이후 주문·배송 상태 표시는 M05 [app/api/orders/route.ts](../../app/api/orders/route.ts)가 전담. Shopify 주문 데이터와 Supabase `artist_orders`/물류 상태를 결합하여 [app/components/OrderPackageCard.tsx](../../app/components/OrderPackageCard.tsx)에 분할 패키지 및 배송 진행률 표시.
@@ -193,7 +188,7 @@ flowchart TD
 - **확인하지 못한 운영 연결**: 이 응답과 사유가 Vercel 로그 보존, 원격 텔레메트리 또는 호출 가능한 경보로 연결되는지는 저장소 코드만으로 확인하지 못했다. **[실행하지 않은 검증]**
 - **운영에 필요한 필수 관측 지표 제안**:
   1. `storefront_api_failure_rate`: Shopify Storefront API 호출 실패율 (빈 목록 은폐 감지). **[제안]**
-  2. `cart_create_user_errors`: 품절/쿠폰 오류 발생 건수 및 사유 집계. **[제안]**
+  2. `cart_create_user_errors` · 품절·수량 조정 등 Shopify 오류 건수와 사유 집계. **[제안]**
   3. `checkout_redirect_rate`: 장바구니 진입 대비 Shopify checkoutUrl 리다이렉트 성공률. **[제안]**
   4. `cart_restore_action_count`: 결제 이탈 후 복원 모달 수락/거절 비율. **[제안]**
   5. `return_request_rate`: 전체 주문 건수 대비 반품/교환 문의율 및 귀책 사유별(단순변심 vs 파손/불량) 비중 집계 (Etsy형 반품 정책 전환 후 구매자 마찰 및 정산 영향 추적). **[제안]**

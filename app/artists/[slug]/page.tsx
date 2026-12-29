@@ -6,6 +6,7 @@ import ProductLink from "@/app/components/ProductLink";
 import type { Metadata } from "next";
 import { notFound } from 'next/navigation';
 import { artistDirectory } from '@/lib/artist-directory';
+import { otherMakers } from '@/lib/artist-pages';
 import { findStudio } from '@/lib/artists';
 import { Suspense } from 'react';
 import { unstable_cache } from 'next/cache';
@@ -42,10 +43,8 @@ interface ArtistPageProps {
 }
 
 export async function generateMetadata({ params }: ArtistPageProps): Promise<Metadata> {
-  const { slug } = await params;
-  const market = await requestMarket();
-  const studios = market && await artistDirectory();
-  const artist = studios && findStudio(studios, slug)?.profile;
+  const [{ slug }, market, studios] = await Promise.all([params, requestMarket(), artistDirectory()]);
+  const artist = market && studios && findStudio(studios, slug)?.profile;
   if (!artist) return { title: 'Makers & Brands | Blank Seoul' };
   const displayName = artist.name || artist.nameEn;
 
@@ -61,9 +60,10 @@ export async function generateMetadata({ params }: ArtistPageProps): Promise<Met
 }
 
 export default async function ArtistPage({ params, searchParams }: ArtistPageProps) {
-  const [{ slug }, query, market] = await Promise.all([params, searchParams, requestMarket()]);
+  const [{ slug }, query, market, studios] = await Promise.all([
+    params, searchParams, requestMarket(), artistDirectory(),
+  ]);
   if (!market) return <MarketUnavailable />;
-  const studios = await artistDirectory();
   if (!studios) return <ArtistUnavailable />;
   const studio = findStudio(studios, slug);
   if (!studio) notFound();
@@ -74,7 +74,7 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
     return null;
   });
   const artistProducts = page?.products ?? [];
-  const otherAteliers = studios.studios.filter(item => item !== studio).map(item => item.profile);
+  const otherAteliers = otherMakers(studios, studio);
 
   return (
     <div className="flex-1 bg-[#FBF9F5] text-[#18181B] pb-20">
@@ -249,6 +249,7 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
             </div>
             <Link
               href="/artists"
+              prefetch={false}
               className="text-xs font-bold text-[#C25E38] hover:underline"
             >
               All Makers &amp; Brands →

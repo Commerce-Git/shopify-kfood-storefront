@@ -1,127 +1,39 @@
-# Blank Seoul Headless Storefront
-> **작업 시작점:** [공통 플랫폼 기준](docs/platform-analysis/README.md)과 [목표·확정 결정](docs/platform-analysis/PROJECT_DIRECTION.md)을 먼저 확인하세요. 현재 사업은 한국 제조 상품 중심이며, 프론트·어드민을 하나의 플랫폼으로 분석합니다. 아래 과거 구현 설명은 해당 코드와 검증 기록을 대조해 사용하세요.
+# Blank Seoul Storefront
 
-## 1. 프로젝트 개요
+한국에서 제조하고 한국에서 발송하는 상품을 판매하는 Shopify 헤드리스 스토어다. 이 저장소는 구매자의 탐색·결제 진입·계정·문의를 담당한다. 작가 등록·물류·정산·문의 처리는 [Admin](../blank-seoul-admin/)이 담당한다.
 
-한국 제조 상품의 탐색·구매·주문 확인·고객 지원을 제공하는 Shopify 헤드리스 프론트 프로젝트입니다. 작가·상품·물류·정산 업무는 `blank-seoul-admin`과 연결됩니다. 세부 상품군·판매 시장·출시 방식은 공통 목표 문서의 확정/미결정 상태를 따릅니다.
+플랫폼 목표와 모듈 관계는 [공통 목차](docs/platform-analysis/README.md)와 [목표·확정 결정](docs/platform-analysis/PROJECT_DIRECTION.md)에서 관리한다. 화면이나 API를 변경할 때는 해당 기능의 원본과 [작업 지침](AGENTS.md)을 먼저 읽는다.
 
-- **아키텍처**: Headless Commerce (Next.js 프론트엔드 + Shopify 결제 백엔드)
-- **목표**: 작가의 안정적인 판매·정산, 구매자의 신뢰, 감당 가능한 비용·인력으로 거래를 반복·확장
-- **브랜드 이름**: Blank Seoul
-- **법인명**: Blank Palette LLC (DBA: 추후 결정)
+## 로컬 개발
 
-## 2. 관련 프로젝트 및 아키텍처
+1. Node.js 22.14와 npm으로 검증했다. 잠금 파일이 있는 이 디렉터리에서 `npm ci`를 실행한다.
+2. [.env.example](.env.example)을 참고해 `.env.local`에 **개발용** 연결 정보를 설정한다. 기존 파일은 보존한다. Shopify·Supabase·Admin 조합은 [환경 분리 가이드](docs/environment-isolation.md)에서 확인한다.
+3. `npm run dev`로 [스토어프런트](http://localhost:3001)를 연다. 로컬 문의까지 확인하려면 같은 환경의 Admin 서버를 3003번에서 실행한다.
 
-이 프로젝트는 고객 화면과 관련 서버 API를 담당합니다. `blank-seoul-admin`은 작가·운영·물류 포털을 담당합니다. Supabase는 공유 업무 데이터, Shopify는 카탈로그·체크아웃·결제/주문 연동을 맡으며, 데이터별 원본과 변경 책임은 [데이터·업무 흐름](docs/platform-analysis/DATA_AND_FLOWS.md)을 따릅니다.
+| 명령 | 확인 범위 |
+| --- | --- |
+| `npm run typecheck` · `npm run lint` | TypeScript와 ESLint |
+| `npm run test:unit` | 단위 테스트와 모의 API, 메일 HTML 렌더링 |
+| `npm run test:purchase` | 3021번의 별도 개발 서버와 모의 연동으로 구매·계정 흐름 확인. Chrome이 기본 위치에 없으면 `BROWSER_EXECUTABLE` 지정 |
+| `npm run test:purchase -- --catalog` | 가상 작가 1만 명으로 홈·검색·뒤로가기와 컬렉션·장바구니·리뷰 캐시를 검사. 다른 브라우저 검사와 순차 실행 |
+| `npm run perf:artists` | [작가 탐색 부하 검사](docs/technical/cache-architecture.md#작가-조회-성능-검사). 로컬 서버 2대와 모의 작가 1만 명으로 단계별 측정 |
+| `npm run perf:artists -- --test` | 로컬 서버 1대에서 실제 **TEST Supabase**를 읽어 5분 캐시 갱신과 디스크 지표 확인. 초당 최대 5건, 약 8분과 빌드 시간 소요 |
+| `npm run test:purchase -- --preview` | 같은 3021번 서버로 오픈 알림 신청·계정 전환 확인. 구매 검사와 순차 실행 |
+| `npm run email` | [메일 미리보기](http://localhost:3004). 발송 상태는 [메일 운영 문서](emails/EMAIL_PIPELINE.md) 확인 |
+| `npm run build` · `npm start` | 현재 환경으로 Next.js 빌드 후 실행. 빌드 중 외부 데이터를 읽을 수 있음 |
 
-```text
-blank-seoul-storefront  ← 문의 등 API 연동 →  blank-seoul-admin
-          ↓                                     ↓
-  Supabase 공유 업무 데이터 / Shopify 카탈로그·결제·주문 연동
-```
+`npm run prod`와 `npm run dev:prod`는 [.env.production.local을 읽는 개발 서버](scripts/dev-prod.js)를 3000번에 실행한다. 실제 서비스에 요청을 보낼 수 있어 일반 개발과 회귀 검사에는 사용하지 않는다. 이 명령으로 배포가 이루어지지는 않는다.
 
-## 3. 기술 스택
+## 작업별 출발점
 
-아래 3절 이후는 과거 작성된 구현 메모입니다. API 버전·키 이름·일정·완료 주장을 최신 운영 상태로 간주하지 않습니다. 현재 조사 근거와 미검증 항목은 [플랫폼 분석](docs/platform-analysis/README.md)에 기록합니다.
+| 업무 | 원본과 주요 코드 |
+| --- | --- |
+| 상품·작가 탐색, 배송 국가, 캐시 | [캐시와 조회 기준](docs/technical/cache-architecture.md) · [Shopify 연동](docs/business/shopify-boundaries.md) · [작가 목록](lib/artist-directory.ts) |
+| 장바구니·결제·주문·취소 | [구매와 계정 검증](docs/technical/integration-review.md) · [장바구니](lib/cart/) · [주문](lib/orders/) |
+| 회원·저장 상품·팔로우 | [Supabase 사용 경계](lib/supabase/README.md) · [인증](app/components/AuthProvider.tsx) |
+| 고객 문의 | [문의 전달 원본](docs/platform-analysis/INQUIRY_DELIVERY.md) · [중계 API](app/api/inquiries/) |
+| 리뷰·쿠폰·메일 | [운영 점검표](OPERATIONS.md) · [발송 경로](emails/EMAIL_PIPELINE.md) |
+| 공통 계약·배포 확인 | [인터페이스 계약 위치](docs/technical/interface-contract.md) · [운영 확인 항목](docs/platform-analysis/OPERATIONS.md) |
+| 이전 조사·시안 | [보관 자료](docs/_archive/README.md) · [개발 참고 도구](scratch/README.md) |
 
-| 항목 | 기술 |
-|---|---|
-| 프레임워크 | Next.js 16 (App Router) + React 19 |
-| 스타일링 | TailwindCSS 4 |
-| 결제/커머스 | Shopify Storefront API & Admin GraphQL API (2025-10) |
-| 데이터베이스 | Supabase (PostgreSQL - 리뷰, 피드백, 토큰 캐시, 고객, 취소 요청) |
-| 이메일 발송 | Resend + React Email |
-| 배포 | Vercel (Vercel Cron으로 자동화 스케줄링) |
-| 언어 | TypeScript |
-
-## 4. 기존 핵심 구현 메모 — 현재 코드와 대조 필요
-
-아래는 기존 구현 의도의 기록입니다. 현재 동작은 실제 코드와 해당 실행의 검증 결과를 기준으로 판단합니다.
-
-### 4.1. 장바구니 및 체크아웃 이탈 방지 (Cart Backup System)
-- **관련 파일**: `app/components/CartProvider.tsx`, `app/cart/page.tsx`
-- **구현 내용**: 
-  - 사용자가 결제 버튼을 눌러 Shopify Checkout으로 리다이렉트 될 때, 장바구니 데이터를 `localStorage`(`kfood-checkout-backup`)에 안전하게 백업합니다.
-  - 결제를 미완료하고 이탈한 후 다시 돌아왔을 때, "Restore My Cart" 복구 배너를 띄워 원클릭으로 장바구니를 복구할 수 있게 설계되었습니다.
-  - 결제 링크 생성 대기 중에 발생하는 UX 저하를 막기 위해 풀스크린 오버레이("Redirecting to Secure Checkout")를 띄웁니다.
-
-### 4.2. 고도화된 Shopify Admin API 통신
-- **관련 파일**: `lib/shopify/admin.ts`
-- **구현 내용**: 
-  - **토큰 스마트 캐싱**: 2025-10 최신 OAuth 규격(Client Credentials)에 맞춰 Supabase 및 메모리 이중 캐싱을 통해 액세스 토큰을 관리하고 불필요한 재발급을 막습니다.
-  - **Rate Limit (429) 대응**: API 호출 한계 초과 시 지수 백오프(Exponential Backoff)를 통한 자동 재시도 로직이 내장되어 있습니다.
-  - **원클릭 환불/취소**: `cancelOrder` 함수는 Calculate ➡️ Refund Execute ➡️ Order Cancel 로 이어지는 복잡한 Shopify REST API 플로우를 원자적으로 처리합니다.
-  - **서버 사이드 취소 윈도우 검증**: 주문 취소 시 클라이언트 값에 의존하지 않고, Shopify Admin API에서 `processedAt`을 직접 조회하여 취소 가능 시간을 서버에서 검증합니다.
-
-### 4.3. 정교한 리뷰 및 쿠폰 자동화 (Review & Coupon System)
-- **관련 파일**: `app/api/review/route.ts`, `lib/coupon-config.ts`
-- **구현 내용**: 
-  - 사용자가 고유 토큰으로 리뷰 폼을 제출하면 서버에서 토큰 유효성, 중복 여부, 만료 여부를 검증합니다.
-  - 리뷰 텍스트 필터링(`getReviewStatus`)을 통과한 리뷰에 대해, 즉각적으로 Shopify Admin GraphQL을 호출해 리뷰 보상 할인 쿠폰을 자동 생성합니다.
-  - DB 업데이트 후 Resend를 활용해 이메일 발송(`CouponConfirmationEmail`)을 비동기(fire-and-forget)로 처리하여 API 응답 시간을 최소화합니다.
-  - 쿠폰 코드는 `crypto.getRandomValues()`를 사용하여 암호학적으로 안전하게 생성됩니다.
-
-## 5. 디자인 시스템 및 세일즈 퍼널
-
-일반적인 브로셔 웹사이트가 아닌 **세일즈 퍼널(Sales Funnel)**로 디자인되었습니다.
-
-### 5.1. 디자인 톤
-- **Primary (네온 핑크)**: `#FF1E56` / **Background (쿨 화이트)**: `#FAFAFA`
-- **타이포그래피**: Google Fonts `Outfit` (헤딩), `Inter` (본문)
-- K-Pop, K-Drama 스타일의 활기찬 무드, 네온사인 스타일, 프리미엄 글래스모피즘 및 다이나믹 애니메이션 적용.
-
-### 5.2. 랜딩 페이지 흐름 (Hook-Story-Offer)
-위에서 아래로 자연스럽게 스크롤하며 구매를 유도합니다. (`app/page.tsx` 및 `app/components/*`)
-
-1. **Hero**: 3초 훅 + 긴급성 부여 ("✈️ Order now to catch this week's direct shipment from Seoul")
-2. **Story Section**: Epiphany Bridge 형식의 공감대 형성 스토리
-3. **Offer Stack**: 단일 상품 판매를 넘은 혜택 강화 패키징 소개
-4. **Trust Badges**: FDA Compliant, 100% Authentic, Direct from Seoul 배지
-5. **Reviews**: 실제 인스타그램/틱톡 스타일 고객 후기 (초기 목업 ➡️ Supabase 연동)
-6. **FAQ**: 구매 전환율을 높이기 위한 배송/관세 불안감 해소
-7. **Sticky Buy Bar**: 스크롤에 관계없이 항시 따라다니는 "Buy Now" CTA
-
-## 6. 코드 컨벤션 및 보안 규칙 (AI 에이전트 필독)
-
-### 6.1. GraphQL은 반드시 Variables 사용
-Shopify Admin API GraphQL 호출 시, **문자열 보간(Template Literal)으로 값을 직접 쿼리에 삽입하지 마세요.** 반드시 GraphQL Variables를 사용해야 합니다 (GraphQL Injection 방어).
-
-```typescript
-// ❌ 금지 — 문자열 보간
-await adminGraphQL(`{ order(id: "${orderId}") { ... } }`);
-
-// ✅ 올바름 — Variables 사용
-await adminGraphQL(
-  `query($id: ID!) { order(id: $id) { ... } }`,
-  { id: orderId }
-);
-```
-
-### 6.2. Supabase Admin Client는 싱글톤 사용
-Service Role Key를 사용하는 Supabase 클라이언트는 `lib/supabase/admin.ts`의 싱글톤(`supabaseAdmin`)을 import하세요. API Route에서 직접 `createClient()`를 호출하지 마세요.
-
-```typescript
-// ❌ 금지 — 중복 인스턴스 생성
-import { createClient } from "@supabase/supabase-js";
-const supabase = createClient(url, serviceRoleKey);
-
-// ✅ 올바름 — 싱글톤 사용
-import { supabaseAdmin } from "@/lib/supabase/admin";
-```
-
-### 6.3. 환경 변수 관리
-`NEXT_PUBLIC_`이 붙은 환경 변수 외에는 모두 서버 사이드(`app/api/*`)에서만 사용해야 합니다. 전체 환경 변수 목록은 `OPERATIONS.md`에 정리되어 있습니다.
-
-### 6.4. Storefront API 캐싱
-`lib/shopify/storefront.ts`의 `storefrontFetch()`는 `next: { revalidate: 300 }` (5분 ISR)이 적용되어 있습니다. 실시간 데이터가 필요한 경우 `{ cache: 'no-store' }` 옵션을 전달하세요.
-
-## 7. 체크아웃 및 운영 참고사항
-
-### 7.1. 체크아웃 도메인
-Headless 구조에서 "Buy Now" 또는 카트에서 결제 클릭 시, 브라우저가 쇼피파이 체크아웃 도메인(`[store].myshopify.com`)으로 리다이렉트됩니다. 
-
-### 7.2. Supabase DB 스키마
-`supabase/migrations/` 디렉터리에 이 프로젝트 소유 테이블의 SQL 마이그레이션 파일이 정리되어 있습니다. 동일 Supabase DB에 백오피스(`shopify-git`) 테이블도 공존합니다.
-
-### 7.3. 타겟 고객
-K-Pop, K-Drama 등 K-Culture에 관심이 많은 미국 현지인 (10대 후반 ~ 30대). 자기 자신에게 또는 K-Culture를 사랑하는 친구/가족에게 특별한 선물을 주고 싶어하는 소비자를 타겟으로 직접적이고 친근한 카피(Direct Response Copywriting)를 유지하세요.
+DB 변경, Git push와 배포는 운영자가 직접 진행한다. 로컬 검사 통과와 외부 환경 검증은 구분해 기록한다.

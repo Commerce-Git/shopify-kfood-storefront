@@ -1,98 +1,55 @@
 import { requestMarket } from '@/lib/markets/request';
 import { marketUnavailable } from '@/lib/markets/registry';
 import { NextResponse } from "next/server";
-import { getAllProducts } from "@/lib/shopify/api";
+import { COMPANION_LIMIT, type CompanionProduct, type ArtistToFollow } from "@/lib/cart/companions";
+import { getShelfProducts } from "@/lib/shopify/api";
 import { extractArtistFromProduct } from "@/lib/artists";
 import { artistDirectory } from "@/lib/artist-directory";
 
 export const dynamic = "force-dynamic";
-
-export interface CompanionProduct {
-  variantId: string;
-  productHandle: string;
-  title: string;
-  variantTitle: string;
-  price: string;
-  image: {
-    url: string;
-    altText: string;
-    width: number;
-    height: number;
-  };
-  artist: {
-    slug: string;
-    name: string;
-    nameKo?: string;
-  };
-  storyPitch: string;
-}
-
-export interface ArtistToFollow {
-  slug: string;
-  name: string;
-  nameKo?: string;
-  craftSummary: string;
-}
+const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const handlesParam = searchParams.get("handles") || "";
-    const cartHandles = handlesParam
+    const cartHandles = new Set(handlesParam
       .split(",")
       .map((h) => h.trim().toLowerCase())
-      .filter(Boolean);
+      .filter(Boolean));
 
-    if (cartHandles.length === 0) {
+    if (cartHandles.size === 0) {
       return NextResponse.json({
         success: true,
         companions: [],
         artistsToFollow: [],
-      });
+      }, { headers });
     }
 
-    // 1. Fetch live products from Shopify
+    // Match the destination of the shared Shopify shelf
     const market = await requestMarket();
     if (!market) return marketUnavailable();
-    const [allProducts, directory] = await Promise.all([getAllProducts(50, market.country), artistDirectory()]);
-
-    // 2. Identify artists in current cart
-    const cartArtistSlugs = new Set<string>();
-    const artistDetailsMap = new Map<string, ArtistToFollow>();
-
-    for (const handle of cartHandles) {
-      const matched = allProducts.find((p) => p.handle.toLowerCase() === handle);
-      if (matched) {
-        const artist = extractArtistFromProduct(matched);
-        cartArtistSlugs.add(artist.slug);
-
-        const studio = directory?.byVendor.get(matched.vendor?.trim());
-        if (studio && !artistDetailsMap.has(artist.slug)) {
-          const tags = Array.isArray(matched.tags) ? matched.tags : [];
-          const craft =
-            matched.productType ||
-            (tags.includes("Porcelain") || tags.includes("Ceramic")
-              ? "Goryeo Celadon & Ceramics"
-              : "Joseon Heritage Crafts");
-
-          artistDetailsMap.set(artist.slug, {
-            slug: studio.profile.slug,
-            name: studio.profile.nameEn,
-            nameKo: studio.profile.name,
-            craftSummary: craft,
-          });
-        }
-      }
+    const country = searchParams.get("country");
+    if (country && country !== market.country) {
+      return NextResponse.json({ success: false, error: "Shipping destination changed." },
+        { status: 409, headers });
     }
+    const allProducts = await getShelfProducts(market.country);
+    const byHandle = new Map(allProducts.map(product => [product.handle.toLowerCase(), product]));
+    const cartProducts = Array.from(cartHandles).flatMap(handle => {
+      const product = byHandle.get(handle);
+      return product ? [{ product, slug: extractArtistFromProduct(product).slug }] : [];
+    });
+    const cartArtistSlugs = new Set(cartProducts.map(item => item.slug));
 
-    // 3. Find available companion products by those same artists outside the cart
+    // Find available companion products by those same artists outside the cart
     const companions: CompanionProduct[] = [];
     const artistsWithCompanions = new Set<string>();
 
     for (const product of allProducts) {
       const handleLower = product.handle.toLowerCase();
       // Skip if already in cart
-      if (cartHandles.includes(handleLower)) continue;
+      if (cartHandles.has(handleLower)) continue;
 
       // Skip if not available for sale
       if (!product.availableForSale) continue;
@@ -100,14 +57,15 @@ export async function GET(request: Request) {
       const artist = extractArtistFromProduct(product);
       if (cartArtistSlugs.has(artist.slug)) {
         const firstVariant = product.variants?.edges?.[0]?.node;
-        if (!firstVariant) continue;
-
-        const firstImage =
-          product.images?.edges?.[0]?.node ||
-          firstVariant.image;
+        // The shelf adds this exact variant. Another option may be in stock.
+        if (!firstVariant?.availableForSale) continue;
+        const firstImage = product.images?.edges?.[0]?.node;
 
         // Quality Gate: Only recommend products that have verified real images
         if (!firstImage || !firstImage.url) continue;
+
+        artistsWithCompanions.add(artist.slug);
+        if (companions.length >= COMPANION_LIMIT) continue;
 
         const productTags = Array.isArray(product.tags) ? product.tags : [];
         // Craft tailored pitch
@@ -133,38 +91,43 @@ export async function GET(request: Request) {
           artist,
           storyPitch: pitch,
         });
-
-        artistsWithCompanions.add(artist.slug);
       }
     }
 
-    // 4. Identify artists with NO further products available
-    const artistsToFollow: ArtistToFollow[] = [];
-    for (const slug of cartArtistSlugs) {
-      if (!artistsWithCompanions.has(slug)) {
-        const details = artistDetailsMap.get(slug);
-        if (details) artistsToFollow.push(details);
-      }
+    // Public profiles are only needed for a follow suggestion. Skip the
+    // directory when the cart is outside the shelf or every artist has items.
+    const follow = cartProducts.filter(({ slug }) => !artistsWithCompanions.has(slug));
+    const directory = follow.length ? await artistDirectory() : undefined;
+    const artistsToFollow = new Map<string, ArtistToFollow>();
+    for (const { product } of follow) {
+      const profile = directory?.byVendor.get(product.vendor?.trim())?.profile;
+      if (!profile || artistsToFollow.has(profile.slug)) continue;
+      const tags = product.tags ?? [];
+      artistsToFollow.set(profile.slug, {
+        slug: profile.slug,
+        name: profile.nameEn,
+        nameKo: profile.name,
+        craftSummary: product.productType || (tags.includes("Porcelain") || tags.includes("Ceramic")
+          ? "Goryeo Celadon & Ceramics"
+          : "Joseon Heritage Crafts"),
+      });
     }
 
     return NextResponse.json(
       {
         success: true,
         companions,
-        artistsToFollow,
+        artistsToFollow: [...artistsToFollow.values()],
+        // A temporary directory outage can leave the follow suggestions incomplete.
+        ...(directory === null ? { cacheable: false } : {}),
       },
-      {
-        headers: {
-          "Cache-Control": "private, no-store",
-        },
-      }
+      { headers }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to load companions";
     console.error("[Cart Companions API Error]:", error);
     return NextResponse.json(
-      { success: false, error: message },
-      { status: 500 }
+      { success: false, error: "Failed to load companions" },
+      { status: 500, headers }
     );
   }
 }

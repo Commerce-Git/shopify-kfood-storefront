@@ -2,6 +2,7 @@ import { errorMessage } from "@/lib/errors";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { SHOPIFY_CATALOG_CACHE_TAG } from '@/lib/shopify/cache';
+import { ARTIST_PROFILES_TAG } from '@/lib/artist-cache';
 import { getProductByHandle } from '@/lib/shopify/api';
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,7 @@ async function handleRevalidation(request: NextRequest) {
     const systemSecret = process.env.REVALIDATE_SECRET;
     if (!systemSecret || systemSecret.trim() === "") {
       return NextResponse.json(
-        { success: false, error: "Revalidation secret is not configured on the server" }, 
+        { success: false, error: "Revalidation secret is not configured on the server" },
         { status: 500 }
       );
     }
@@ -72,19 +73,18 @@ async function handleRevalidation(request: NextRequest) {
     // Expire the shared Shopify response too, so rebuilt pages use current prices.
     revalidateTag(SHOPIFY_CATALOG_CACHE_TAG, { expire: 0 });
 
-    // Invalidate both the directory and old/new slugs after profile/rename updates.
-    if (artists) {
+    // A legacy request without a target still means "refresh everything".
+    // Profile changes can also affect Shopify vendor names and product counts.
+    const refreshProfiles = artists || (!handle && !collections.length);
+    if (refreshProfiles) {
+      revalidateTag(ARTIST_PROFILES_TAG, { expire: 0 });
       revalidatePath('/artists');
       revalidatePath('/artists/[slug]', 'page');
     }
 
-    // 4. 해당 상품 상세 페이지 캐시 갱신
-    if (handle) {
-      revalidatePath(`/product/${handle}`);
-      console.log(`[Revalidate] Product page purged: /product/${handle}`);
-    }
-
-    // 5. 해당 상품이 속한 카테고리(컬렉션) 페이지 캐시 갱신
+    // Product detail is rendered on demand (revalidate = 0, no-store).
+    // Invalidating the detail path also flushes unrelated reviews and profiles
+    // on the next visit. Catalog entries above cover every cached product list.
     if (collections && Array.isArray(collections)) {
       collections.forEach((col) => {
         revalidatePath(`/collections/${col}`);
@@ -92,10 +92,10 @@ async function handleRevalidation(request: NextRequest) {
       });
     }
 
-    // 6. 전체 상품 리스트 페이지 및 홈 화면 캐시 갱신
+    // Home reads the tagged catalog at request time. Expiring the entire
+    // home path also evicts its unrelated profile and destination lookups.
     revalidatePath("/collections");
-    revalidatePath("/");
-    console.log(`[Revalidate] Collections & Home page purged`);
+    if (refreshProfiles) revalidatePath("/");
 
     return NextResponse.json({ success: true, message: "Revalidation triggered successfully",
       ...(expectedPrice ? { priceConfirmed: true } : {}),

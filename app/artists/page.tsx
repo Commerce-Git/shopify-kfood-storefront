@@ -3,6 +3,8 @@ import MarketUnavailable from '@/app/components/MarketUnavailable';
 import type { Metadata } from "next";
 import Link from "next/link";
 import { artistDirectory } from "@/lib/artist-directory";
+import { directoryHref, directoryPage } from "@/lib/artist-pages";
+import { redirect } from "next/navigation";
 import ArtistUnavailable from "./ArtistUnavailable";
 import ArtistsDirectoryInteractive from "./ArtistsDirectoryInteractive";
 
@@ -12,12 +14,17 @@ export const metadata: Metadata = {
     "Meet the makers and brands behind our products made in Korea and shipped directly from Korea.",
 };
 
-export default async function ArtistsDirectoryPage() {
-  const market = await requestMarket();
+export default async function ArtistsDirectoryPage({ searchParams }: {
+  searchParams: Promise<{ q?: string | string[]; page?: string | string[] }>;
+}) {
+  // Public profiles are independent of the destination. Start both reads on a cold visit.
+  const [market, params, directory] = await Promise.all([requestMarket(), searchParams, artistDirectory()]);
   if (!market) return <MarketUnavailable />;
-  const directory = await artistDirectory();
   if (!directory) return <ArtistUnavailable />;
-  const artists = directory.studios.map(({ profile }) => profile);
+  const result = directoryPage(directory, params);
+  if (params.page !== undefined && params.page !== String(result.page)) {
+    redirect(directoryHref(result.query, result.page));
+  }
 
   return (
     <div className="flex-1 bg-[#FBF9F5]">
@@ -39,10 +46,9 @@ export default async function ArtistsDirectoryPage() {
         </div>
       </section>
 
-      {/* 2. Interactive Search, Filter & Studio Grid OR Luxury Empty State */}
-      <section className="py-12 sm:py-16 max-w-[1360px] mx-auto px-4 sm:px-6">
-        {artists.length > 0 ? (
-          <ArtistsDirectoryInteractive artists={artists} />
+      <section className="pt-8 pb-12 sm:py-16 max-w-[1360px] mx-auto px-4 sm:px-6">
+        {directory.studios.length > 0 || result.query ? (
+          <ArtistsDirectoryInteractive {...result} />
         ) : (
           <div className="text-center py-16 sm:py-24 bg-white rounded-3xl border border-[#E8DFC8]/60 p-8 max-w-lg mx-auto shadow-2xs">
             <div className="w-12 h-12 rounded-2xl bg-[#FAF8F5] border border-[#E8DFC8] flex items-center justify-center mx-auto mb-4 text-[#C77B4A]">

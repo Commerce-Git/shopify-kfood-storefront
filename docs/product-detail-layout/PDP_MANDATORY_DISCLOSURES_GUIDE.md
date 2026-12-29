@@ -1,4 +1,7 @@
 # 🏛️ 미국/글로벌 D2C 상품 상세페이지(PDP) 고지사항 마스터 가이드
+
+> 초기 상세 화면 설계 자료다. 현재 표시 내용은 [상세 화면](../../app/components/ProductInteractive.tsx), [상품 안내](../../app/components/ProductTrustAccordions.tsx)와 [고객 정책](../../app/policies/)에서 확인한다.
+
 > **문서 버전:** 2026.08.30 v2.1 (Etsy 표준 2단 아코디언 및 글로벌 클린 스펙 반영)  
 > **관리 폴더:** `docs/product-detail-layout/`  
 > **적용 대상:** Blank Seoul Storefront (`blank-seoul-storefront`) 및 백오피스 (`blank-seoul-admin`)  

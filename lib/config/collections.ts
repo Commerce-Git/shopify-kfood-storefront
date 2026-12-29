@@ -1,4 +1,4 @@
-import type { ShopifyProduct } from "@/lib/shopify/types";
+import type { ShelfProduct } from "@/lib/shopify/types";
 import type { EtsyCardItem } from "@/app/components/EtsyHorizontalShelf";
 
 export type SuperCategoryType = "wear" | "living" | "ritual";
@@ -338,22 +338,6 @@ export function getMegaNavStructure(): MegaNavGroup[] {
 }
 
 /**
- * Get Top Navigation Links for Header.tsx (Pure Quiet Luxury Typography)
- */
-export function getNavLinks(): { href: string; label: string }[] {
-  const topCategories = MASTER_COLLECTIONS.slice(0, 4).map((c) => ({
-    href: `/collections/${c.handle}`,
-    label: c.shortLabel,
-  }));
-
-  return [
-    ...topCategories,
-    { href: "/collections", label: "Shop All" },
-    { href: "/artists", label: "Makers & Brands" },
-  ];
-}
-
-/**
  * Get Footer Category Links for Footer.tsx
  */
 export function getFooterLinks(): { label: string; href: string }[] {
@@ -370,28 +354,11 @@ export function getFooterLinks(): { label: string; href: string }[] {
 }
 
 /**
- * Get Category Filter Pills for /collections (Shop All) page
- * Prioritizes active categories with live products to maintain a sleek single-row layout.
- */
-export function getCategoryFilterPills(): { handle: string; label: string }[] {
-  const activeCategories = MASTER_COLLECTIONS.slice(0, 4).map((c) => ({
-    handle: c.handle,
-    label: `${c.navEmoji} ${c.shortLabel}`,
-  }));
-
-  return [
-    { handle: "all", label: "✨ All Products" },
-    ...activeCategories,
-  ];
-}
-
-/**
  * Map a Shopify Product to an Etsy Shelf Item
  */
-function mapProductToEtsyItem(sp: ShopifyProduct): EtsyCardItem {
+function mapProductToEtsyItem(sp: ShelfProduct): EtsyCardItem {
   const imageUrl = sp.images?.edges?.[0]?.node?.url || "/assets/brand-story-craft.png";
   const priceVal = sp.variants?.edges?.[0]?.node?.price?.amount;
-  const compareVal = sp.variants?.edges?.[0]?.node?.compareAtPrice?.amount;
 
   return {
     id: sp.id,
@@ -399,7 +366,6 @@ function mapProductToEtsyItem(sp: ShopifyProduct): EtsyCardItem {
     handle: sp.handle,
     artist: sp.vendor || "Blank Seoul",
     price: priceVal ? Number(priceVal).toFixed(2) : "0.00",
-    originalPrice: compareVal ? Number(compareVal).toFixed(2) : undefined,
     image: imageUrl,
   };
 }
@@ -417,7 +383,7 @@ export interface ActiveShelfData {
  * Automatically groups live Shopify products into homepage shelves according to SSOT definitions.
  * Only returns shelves that have at least 1 active product (Auto-Hides 0-product categories).
  */
-export function groupProductsIntoShelves(liveProducts: ShopifyProduct[]): ActiveShelfData[] {
+export function groupProductsIntoShelves(liveProducts: ShelfProduct[]): ActiveShelfData[] {
   const shelves: ActiveShelfData[] = [];
 
   for (const config of MASTER_COLLECTIONS) {
@@ -454,25 +420,4 @@ export function groupProductsIntoShelves(liveProducts: ShopifyProduct[]): Active
 
   // Sort shelves by priority
   return shelves.sort((a, b) => a.config.priority - b.config.priority);
-}
-
-/**
- * Find matching shelf DOM ID for real-time header search scrolling.
- * e.g., query "keyring" -> "shelf-jewelry-charms"
- */
-export function findMatchingShelfId(query: string): string | null {
-  const clean = query.toLowerCase().trim();
-  if (!clean) return null;
-
-  for (const config of MASTER_COLLECTIONS) {
-    const matchesHandle = config.handle.includes(clean);
-    const matchesTitle = config.title.toLowerCase().includes(clean);
-    const matchesKeyword = config.keywords.some((kw) => kw.includes(clean) || clean.includes(kw));
-
-    if (matchesHandle || matchesTitle || matchesKeyword) {
-      return `shelf-${config.handle}`;
-    }
-  }
-
-  return null;
 }

@@ -163,7 +163,7 @@ export async function checkPurchaseOptions({ check, browser, variants, output, s
         await context.addCookies([{ name: 'sb-zijvqethklunvydtqmak-auth-token', value: 'base64-' + token, domain: 'localhost', path: '/' }]);
         await visit(detail ? '/account/orders/' + encodeURIComponent(order.id) : '/account');
         const start = checks.length;
-        await page.getByRole('button', { name: detail ? /Reorder This Box/ : /Reorder Items/ }).click();
+        await page.getByRole('button', { name: /Reorder Items/ }).click();
         await page.waitForURL(origin + '/cart');
         await notice.getByText('Added 1 of 3 items to your bag.').waitFor();
         assert.deepEqual(checks[start].quantities, [1, 3]);

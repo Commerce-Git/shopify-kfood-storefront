@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { matchingVariant, boundedQuantity } from "@/lib/cart/items";
 import { canBuy, type BagQuote } from "@/lib/cart/market-prices";
+import { usdCents } from "@/lib/cart/money";
 import { blockedLabel } from "./SaleStatus";
 import { useState, useRef } from "react";
 import Link from "next/link";
@@ -116,10 +117,10 @@ export default function ProductInteractive({ product, quotes, initialVariant, ar
     if (selectedVariant) setSelection({ id: selectedVariant.id, quantity: value });
   };
 
-  const priceNum = Number(quote?.amount);
-  const compareNum = compareAtPrice ? parseFloat(compareAtPrice) : null;
+  const priceNum = usdCents(quote?.amount);
+  const compareNum = usdCents(compareAtPrice);
   const discount =
-    compareNum && compareNum > priceNum
+    compareNum && priceNum && compareNum > priceNum
       ? Math.round(((compareNum - priceNum) / compareNum) * 100)
       : null;
 
@@ -213,7 +214,7 @@ export default function ProductInteractive({ product, quotes, initialVariant, ar
               >
                 {displayPrice}
               </span>
-              {compareNum && compareNum > priceNum && (
+              {compareNum && priceNum && compareNum > priceNum && (
                 <span className="text-base sm:text-lg text-text-muted line-through">
                   {formatPrice(compareAtPrice!, currency)}
                 </span>

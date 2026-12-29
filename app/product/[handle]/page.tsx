@@ -6,11 +6,10 @@ import { countryProductPath } from '@/lib/markets/selection';
 import { siteOrigin } from '@/lib/config/site';
 import { cache, Suspense } from "react";
 import { notFound } from "next/navigation";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { approvedReviews } from "@/lib/approved-reviews";
 import ProductInteractive from "@/app/components/ProductInteractive";
 import { artistDirectory } from "@/lib/artist-directory";
 import Reviews from "@/app/components/Reviews";
-import { unstable_cache } from "next/cache";
 import { getProductByHandle } from "@/lib/shopify/api";
 import { productWithQuotes } from "@/lib/cart/sale-rows";
 import { productSchema } from "@/lib/shopify/productSchema";
@@ -25,37 +24,17 @@ interface PageProps {
   searchParams?: Promise<{ variant?: string }>;
 }
 
-// 2026 Disk IO Protection: Cache approved reviews for 5 minutes (tag: reviews)
-// Eliminates repetitive Full Table Scans and protects Disk IO budget under viral traffic
-const getCachedReviews = unstable_cache(
-  async () => {
-    const { data: reviewData } = await supabaseAdmin
-      .from("reviews")
-      .select("id, customer_name, rating, title, body, photo_urls, submitted_at")
-      .not("rating", "is", null)
-      .eq("status", "approved")
-      .order("submitted_at", { ascending: false })
-      .limit(50);
-    return reviewData || [];
-  },
-  ["product-page-approved-reviews"],
-  { revalidate: 300, tags: ["reviews"] }
-);
-
 async function StoreReviews() {
-  const reviews = await getCachedReviews();
-  const avgRating =
-    reviews.length > 0
-      ? Math.round(
-          (reviews.reduce((sum: number, r: { rating: number | null }) => sum + (r.rating || 0), 0) /
-            reviews.length) *
-            10
-        ) / 10
-      : null;
+  const result = await approvedReviews().catch(error => {
+    console.error('[reviews] Could not load store reviews', error);
+    return null;
+  });
+  // Below the display threshold there is no review carousel to hydrate.
+  if (!result || result.totalCount < 10) return null;
   return (
     <Reviews
-      initialReviews={reviews}
-      initialAvgRating={avgRating}
+      reviews={result.reviews}
+      averageRating={result.averageRating}
       subtitle="Store Reviews"
       title="What Collectors Say About BLANK SEOUL"
     />

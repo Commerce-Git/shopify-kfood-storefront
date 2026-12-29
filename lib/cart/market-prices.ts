@@ -1,3 +1,7 @@
+import { usdCents } from './money.ts';
+
+export const SHOPIFY_LINE_LIMIT = 250;
+
 export type SaleIssue = 'PRICE_PENDING' | 'SOLD_OUT' | 'UNAVAILABLE' | 'CHECK_FAILED' | 'QUANTITY_LIMIT';
 export type BagQuote = {
   id: string;
@@ -17,8 +21,7 @@ export const saleMessage = {
 } as const;
 
 export function isUsdAmount(amount: unknown): amount is string {
-  return typeof amount === 'string' && /^\d+(?:\.\d+)?$/.test(amount) &&
-    Number.isFinite(Number(amount)) && Number(amount) > 0;
+  return usdCents(amount) !== null;
 }
 
 export function canBuy(quote?: BagQuote) {
@@ -34,11 +37,11 @@ export async function fetchBagPrices(country: string, ids: string[], signal: Abo
     throw new Error('Invalid bag items.');
   }
   const prices: BagQuote[] = [];
-  for (let i = 0; i < ids.length; i += 250) {
-    const batch = ids.slice(i, i + 250);
+  for (let i = 0; i < ids.length; i += SHOPIFY_LINE_LIMIT) {
+    const batch = ids.slice(i, i + SHOPIFY_LINE_LIMIT);
     const response = await fetch('/api/market/cart-prices', {
       method: 'POST', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ country, ids: batch, quantities: quantities?.slice(i, i + 250) }),
+      body: JSON.stringify({ country, ids: batch, quantities: quantities?.slice(i, i + SHOPIFY_LINE_LIMIT) }),
     });
     if (response.status === 409) throw new BagDestinationError('Your shipping destination changed.');
     if (!response.ok) {

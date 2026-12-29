@@ -259,7 +259,7 @@ V05는 결함을 숨기지 않도록 기대 조건 위반 시 종료 1을 반환
 
 **기존 이메일 호환 범위:** 사이트 주소가 `https://blankseoul.com`이고 `VERCEL_ENV`가 preview가 아니며 `UNSUBSCRIBE_ACCEPT_LEGACY=false`가 아니면 기존 형식의 서명도 허용한다. 과거 링크에는 환경 정보가 없으므로 같은 키로 발급된 과거 테스트 링크와 운영 링크를 구별할 수 없다. 새 링크의 환경 분리와 과거 링크의 출처 보증은 다른 문제다. 운영에서 구형 링크를 모두 폐기할 경우에만 `UNSUBSCRIBE_ACCEPT_LEGACY=false`를 적용한다.
 
-근거: [프론트 토큰 관리](../../lib/shopify/admin.ts), [수신거부 링크](../../lib/unsubscribe.ts), [미리보기 origin 검사](../../lib/security/preview-origin.ts), [미리보기 화면](../../app/product/preview/page.tsx), [프론트 회귀 테스트](../../tests/unit/environment-isolation.test.ts).
+근거: [프론트 토큰 관리](../../lib/shopify/admin.ts), [수신거부 링크](../../lib/unsubscribe.ts), 미리보기 origin 검사 (당시 `lib/security/preview-origin.ts`), 미리보기 화면 (당시 `app/product/preview/page.tsx`), [프론트 회귀 테스트](../../tests/unit/environment-isolation.test.ts).
 
 ### 로컬 설정과 문서 변경
 
@@ -513,7 +513,7 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 - `ADMIN_ALERT_EMAIL`, `ADMIN_TAX_EMAIL`은 기존 기본 수신자가 있다. 시험 알림을 운영 지원 주소로 보내지 않으려면 테스트 수신자를 명시한다. 전역 발송 차단 변수는 아니며 실제 주문·작가 수신자는 별도로 결정된다.
 - `SHIPPER_NAME/ADDRESS/CITY`는 food PN 경로용이다. 현재 보류 사업이므로 지금의 한국 제조 일반 상품 출시 필수값으로 추가하지 않는다. `NEXT_PUBLIC_STORE_TIMEZONE` 기본 Asia/Seoul, 프론트 `NEXT_PUBLIC_CANCEL_WINDOW_HOURS` 등록값 3은 현재 기준과 맞는다.
 - Admin의 `NEXT_PUBLIC_STORE_LAUNCH_STATUS`, Kakao 4종(`KAKAO_APP_ID`, `KAKAO_CLIENT_SECRET`, `KAKAO_REST_API_KEY`, `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`)과 STORAGE 계열 15개는 검사한 앱 실행 소스에서 직접 소비되지 않는다. STORAGE 계열은 별도 연결/과거 설정 여부를 확인한 뒤 정리하며 Preview에 무조건 복사하지 않는다. Supabase 대시보드의 OAuth 설정 존재 여부를 Vercel 변수 유무로 판단하지 않는다.
-- 프론트 `NEXT_PUBLIC_CRISP_WEBSITE_ID`는 CrispChat 컴포넌트에서 읽지만 이 컴포넌트의 import/렌더 사용처가 현재 앱에서 발견되지 않았다. 현재 자체 문의 기능을 활성화하는 키가 아니다. `POPBILL_PLUS_FRIEND_ID`도 상수 선언 후 사용처가 발견되지 않았다.
+- 조사 당시 프론트 `NEXT_PUBLIC_CRISP_WEBSITE_ID`는 미사용 컴포넌트만 읽었다. 2026-12-29에 해당 파일과 SDK를 제거했다. [자체 문의 기능](INQUIRY_DELIVERY.md)은 이 키를 쓰지 않는다. 원격 등록값은 변경하지 않았다. `POPBILL_PLUS_FRIEND_ID`도 상수 선언 후 사용처가 발견되지 않았다.
 - 프론트 `ADMIN_API_URL`, `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_STOREFRONT_ACCESS_TOKEN`은 이미 등록된 정식 이름의 대체값이므로 추가할 필요 없다. `UNSUBSCRIBE_ACCEPT_LEGACY`는 운영 기존 메일 호환 정책이므로 임의 false 설정하지 않는다. `STOREFRONT_OFFLINE_CHECK`는 오프라인 빌드 점검용이며 배포에 추가하지 않는다.
 - `NODE_ENV`, `VERCEL`, `VERCEL_ENV`는 일반 앱 누락과 구분한다. 실제 배포에 VERCEL_ENV 키가 있고 Preview에서도 Next.js 프로덕션 빌드가 실행되므로 NODE_ENV를 테스트 DB 판별에 사용하면 안 된다. [Vercel 시스템 변수](https://vercel.com/docs/environment-variables/system-environment-variables)를 참고한다.
 
@@ -560,16 +560,16 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `NEXT_PUBLIC_BASE_URL` | 미등록 | 미등록 | [app/api/cron/send-artist-emails/route.ts:170](../../../blank-seoul-admin/app/api/cron/send-artist-emails/route.ts) |
 | `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY` | 등록 | 등록 | 직접 참조 없음 |
 | `NEXT_PUBLIC_POPBILL_IS_TEST` | 미등록 | 미등록 | [app/artist/dashboard/components/settlement/useSettlementWizard.ts:56](../../../blank-seoul-admin/app/artist/dashboard/components/settlement/useSettlementWizard.ts) |
-| `NEXT_PUBLIC_SHOPIFY_STORE_URL` | 미등록 | 미등록 | [app/components/SkippedOrdersList.tsx:54](../../../blank-seoul-admin/app/components/SkippedOrdersList.tsx) |
+| `NEXT_PUBLIC_SHOPIFY_STORE_URL` | 미등록 | 미등록 | app/components/SkippedOrdersList.tsx:54 (당시 `blank-seoul-admin/app/components/SkippedOrdersList.tsx`) |
 | `NEXT_PUBLIC_STORAGE_SUPABASE_ANON_KEY` | 등록 | 미등록 | 직접 참조 없음 |
 | `NEXT_PUBLIC_STORAGE_SUPABASE_PUBLISHABLE_KEY` | 등록 | 미등록 | 직접 참조 없음 |
 | `NEXT_PUBLIC_STORAGE_SUPABASE_URL` | 등록 | 미등록 | 직접 참조 없음 |
 | `NEXT_PUBLIC_STOREFRONT_URL` | 미등록 | 미등록 | [lib/config/environmentIsolation.ts](../../../blank-seoul-admin/lib/config/environmentIsolation.ts) |
 | `NEXT_PUBLIC_STORE_LAUNCH_STATUS` | 등록 | 등록 | 직접 참조 없음 |
-| `NEXT_PUBLIC_STORE_PREVIEW_URL` | 미등록 | 미등록 | [app/artist/dashboard/components/StorePreviewModal.tsx:30](../../../blank-seoul-admin/app/artist/dashboard/components/StorePreviewModal.tsx) |
+| `NEXT_PUBLIC_STORE_PREVIEW_URL` | 미등록 | 미등록 | app/artist/dashboard/components/StorePreviewModal.tsx:30 (당시 `blank-seoul-admin/app/artist/dashboard/components/StorePreviewModal.tsx`) |
 | `NEXT_PUBLIC_STORE_TIMEZONE` | 미등록 | 미등록 | [app/api/orders/route.ts:11](../../../blank-seoul-admin/app/api/orders/route.ts) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 등록 | 등록 | [app/api/apply-shopify-categories/route.ts:7](../../../blank-seoul-admin/app/api/apply-shopify-categories/route.ts) |
-| `NEXT_PUBLIC_SUPABASE_URL` | 등록 | 등록 | [app/api/apply-shopify-categories/route.ts:6](../../../blank-seoul-admin/app/api/apply-shopify-categories/route.ts) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 등록 | 등록 | app/api/apply-shopify-categories/route.ts:7 (당시 `blank-seoul-admin/app/api/apply-shopify-categories/route.ts`) |
+| `NEXT_PUBLIC_SUPABASE_URL` | 등록 | 등록 | app/api/apply-shopify-categories/route.ts:6 (당시 `blank-seoul-admin/app/api/apply-shopify-categories/route.ts`) |
 | `NODE_ENV` | 미등록 | 미등록 | [app/api/artist/account/reset/route.ts:36](../../../blank-seoul-admin/app/api/artist/account/reset/route.ts) · 플랫폼/프레임워크 |
 | `NTS_BUSINESS_API_KEY` | 등록 | 등록 | [app/api/artist/verify-business/route.ts:81](../../../blank-seoul-admin/app/api/artist/verify-business/route.ts) |
 | `OPENAI_API_KEY` | 미등록 | 미등록 | [app/api/manage/auto-categorize/route.ts:27](../../../blank-seoul-admin/app/api/manage/auto-categorize/route.ts) |
@@ -612,7 +612,7 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `STORAGE_SUPABASE_URL` | 등록 | 미등록 | 직접 참조 없음 |
 | `STOREFRONT_REVALIDATE_URLS` | 등록 | 등록 | [app/api/artist/profile/route.ts:183](../../../blank-seoul-admin/app/api/artist/profile/route.ts) |
 | `STOREFRONT_URL` | 미등록 | 미등록 | [lib/inquiries/notificationManager.ts:6](../../../blank-seoul-admin/lib/inquiries/notificationManager.ts) |
-| `SUPABASE_SERVICE_ROLE_KEY` | 등록 | 등록 | [app/api/apply-shopify-categories/route.ts:7](../../../blank-seoul-admin/app/api/apply-shopify-categories/route.ts) |
+| `SUPABASE_SERVICE_ROLE_KEY` | 등록 | 등록 | app/api/apply-shopify-categories/route.ts:7 (당시 `blank-seoul-admin/app/api/apply-shopify-categories/route.ts`) |
 | `TRACK17_API_KEY` | 등록 | 등록 | [lib/tracking/17track-client.ts:15](../../../blank-seoul-admin/lib/tracking/17track-client.ts) |
 | `TRACK17_WEBHOOK_SECRET` | 등록 | 등록 | [lib/tracking/17track-client.ts:67](../../../blank-seoul-admin/lib/tracking/17track-client.ts) |
 | `VERCEL` | 미등록 | 미등록 | [lib/security/roles.ts:10](../../../blank-seoul-admin/lib/security/roles.ts) · 플랫폼/프레임워크 |
@@ -626,7 +626,7 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `CRON_SECRET` | Sensitive | Sensitive | [app/api/artists/broadcast/route.ts:41](../../app/api/artists/broadcast/route.ts) |
 | `NEXT_PUBLIC_ADMIN_API_URL` | 등록 | 등록 | [app/api/inquiries/proxyHelper.ts:5](../../app/api/inquiries/proxyHelper.ts) |
 | `NEXT_PUBLIC_CANCEL_WINDOW_HOURS` | 등록 | 등록 | [lib/constants.ts:17](../../lib/constants.ts) |
-| `NEXT_PUBLIC_CRISP_WEBSITE_ID` | 등록 | 등록 | [app/components/CrispChat.tsx:11](../../app/components/CrispChat.tsx) |
+| `NEXT_PUBLIC_CRISP_WEBSITE_ID` | 등록 | 등록 | 당시 `app/components/CrispChat.tsx`에서만 참조. 2026-12-29 소스에서 제거 |
 | `NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN` | 등록 | 등록 | [app/api/stock/route.ts:7](../../app/api/stock/route.ts) |
 | `NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN` | 등록 | 등록 | [app/api/stock/route.ts:6](../../app/api/stock/route.ts) |
 | `NEXT_PUBLIC_SITE_URL` | 등록 | 등록 | [app/robots.ts:3](../../app/robots.ts) |
@@ -1104,7 +1104,7 @@ Shopify Admin API로 개발 스토어의 개발 플랜과 최근 주문의 테�
 
 ### 2026-12-05 우체국 DEV 예약 재조회와 합포장 회귀 검증
 
-#1032의 두 주문번호로 접수신청 확인 API를 다시 조회했다. 두 응답 모두 TEST DB에 보관한 예약번호·등기번호와 일치했고, 우체국 신청확인 값은 각각 `N`이었다. 취소를 재요청하지 않았으며 개발 기록의 삭제 여부는 미확인이다. 우체국 공식 매뉴얼은 DEV 접수가 테스트 데이터의 우체국 전송을 막고 별도의 개발용 등기번호를 생성한다고 명시한다(PDF 48쪽, 주석 10). 따라서 두 기록에 대해 실제 집배 취소를 진행할 필요는 없다. [우체국 OpenAPI 매뉴얼](../../../blank-seoul-admin/doc/EMS_API/EMS,K-Packet%20조회,신청%20OpenAPI%20매뉴얼_202610.pdf)
+#1032의 두 주문번호로 접수신청 확인 API를 다시 조회했다. 두 응답 모두 TEST DB에 보관한 예약번호·등기번호와 일치했고, 우체국 신청확인 값은 각각 `N`이었다. 취소를 재요청하지 않았으며 개발 기록의 삭제 여부는 미확인이다. 우체국 공식 매뉴얼은 DEV 접수가 테스트 데이터의 우체국 전송을 막고 별도의 개발용 등기번호를 생성한다고 명시한다(PDF 48쪽, 주석 10). 따라서 두 기록에 대해 실제 집배 취소를 진행할 필요는 없다. 우체국 OpenAPI 매뉴얼 (당시 `blank-seoul-admin/doc/EMS_API/EMS,K-Packet%20조회,신청%20OpenAPI%20매뉴얼_202610.pdf`)
 
 어드민 입고·합포장 단위 검사 16개와 스토어프런트 계정 주문 관련 단위 검사 11개가 통과했다. 입고를 마친 작가의 상품끼리 묶이고 미입고 상품은 대기하며, 이미 접수한 묶음은 후속 입고로 바뀌지 않는 경우를 확인했다. 구매자 쪽에서는 한 출고 기록에 두 작가의 품목이 모두 포함되면 두 상품이 같은 운송장을 표시했다. 실제 개발 주문 #1032에서 입증한 경로는 별도 출고다. 합포장 통합 검증의 완료 기준은 두 작가 상품을 모두 입고한 뒤 한 번의 DEV 접수·포장 완료로 두 품목의 Shopify 이행과 구매자 세 화면의 동일 운송장을 확인하는 것이다.
 

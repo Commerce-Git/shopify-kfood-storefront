@@ -4,8 +4,9 @@ import MarketUnavailable from './components/MarketUnavailable';
 import EtsyHorizontalShelf from "./components/EtsyHorizontalShelf";
 import EtsyEditorialSplitBanner from "./components/EtsyEditorialSplitBanner";
 import AtelierSpotlight from "./components/AtelierSpotlight";
-import { getProductsPage } from "@/lib/shopify/api";
+import { getShelfProducts } from "@/lib/shopify/api";
 import { artistDirectory } from "@/lib/artist-directory";
+import { spotlightPage } from "@/lib/artist-pages";
 import { groupProductsIntoShelves } from "@/lib/config/collections";
 import { isStoreLive } from "@/lib/constants";
 
@@ -18,8 +19,8 @@ interface HomePageProps {
 
 async function PartnerStudios() {
   const artists = await artistDirectory();
-  if (!artists) return null;
-  return <AtelierSpotlight artists={artists.studios.map(artist => artist.profile)} />;
+  const firstPage = artists && spotlightPage(artists);
+  return firstPage?.artists.length ? <AtelierSpotlight initial={firstPage} /> : null;
 }
 
 export default async function Home({ searchParams }: HomePageProps) {
@@ -37,7 +38,9 @@ export default async function Home({ searchParams }: HomePageProps) {
 
   // The homepage shelves use the first 50 products for the selected market.
   const market = await requestMarket();
-  const liveProducts = market ? (await getProductsPage({ country: market.country, first: 50 })).products : [];
+  // Start the cached profile read alongside Shopify. PartnerStudios can stream separately.
+  if (market) void artistDirectory();
+  const liveProducts = market ? await getShelfProducts(market.country) : [];
 
   // Group live products dynamically into SSOT shelves (Auto-Hides 0-product shelves)
   const shelves = groupProductsIntoShelves(liveProducts);

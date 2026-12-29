@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useRef } from "react";
+import ShelfArrows from "./ShelfArrows";
 import Image from "next/image";
 import Link from "next/link";
 import ProductLink from "@/app/components/ProductLink";
@@ -35,38 +36,6 @@ export default function EtsyHorizontalShelf({
   viewAllHref = "/collections",
 }: EtsyHorizontalShelfProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [showLeftArrow, setShowLeftArrow] = useState(false);
-  const [showRightArrow, setShowRightArrow] = useState(true);
-
-  const checkScrollPosition = () => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    setShowLeftArrow(el.scrollLeft > 20);
-    setShowRightArrow(el.scrollLeft < el.scrollWidth - el.clientWidth - 20);
-  };
-
-  useEffect(() => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    checkScrollPosition();
-    el.addEventListener("scroll", checkScrollPosition, { passive: true });
-    window.addEventListener("resize", checkScrollPosition);
-    return () => {
-      el.removeEventListener("scroll", checkScrollPosition);
-      window.removeEventListener("resize", checkScrollPosition);
-    };
-  }, [items]);
-
-  const handleScroll = (direction: "left" | "right") => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const scrollAmount = el.clientWidth * 0.75;
-    el.scrollBy({
-      left: direction === "left" ? -scrollAmount : scrollAmount,
-      behavior: "smooth",
-    });
-  };
-
   return (
     <section className="py-6 sm:py-8 bg-[#FFFFFF]" id={id}>
       <div className="max-w-[1360px] mx-auto px-4 sm:px-6">
@@ -103,33 +72,7 @@ export default function EtsyHorizontalShelf({
 
         {/* Carousel Container with Floating Left / Right Arrows */}
         <div className="relative group/carousel">
-          {/* Floating Left Arrow */}
-          {showLeftArrow && (
-            <button
-              onClick={() => handleScroll("left")}
-              className="absolute -left-3 sm:-left-4 top-1/3 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#18181B]/90 hover:bg-[#18181B] text-white flex items-center justify-center shadow-xl transition-all cursor-pointer"
-              aria-label="Scroll left"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
-            </button>
-          )}
-
-          {/* Floating Right Arrow */}
-          {showRightArrow && (
-            <button
-              onClick={() => handleScroll("right")}
-              className="absolute -right-3 sm:-right-4 top-1/3 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#18181B]/90 hover:bg-[#18181B] text-white flex items-center justify-center shadow-xl transition-all cursor-pointer"
-              aria-label="Scroll right"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-          )}
-
-          {/* Horizontal Scroll Track */}
+          <ShelfArrows track={scrollContainerRef} itemCount={items.length} />
           <div
             ref={scrollContainerRef}
             style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}

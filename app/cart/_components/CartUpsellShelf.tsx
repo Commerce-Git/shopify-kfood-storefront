@@ -2,7 +2,7 @@
 
 import React from "react";
 import Image from "next/image";
-import type { CompanionProduct, ArtistToFollow } from "@/app/api/cart-companions/route";
+import { COMPANION_LIMIT, type CompanionProduct, type ArtistToFollow } from "@/lib/cart/companions";
 import CartArtistFollowCard from "./CartArtistFollowCard";
 import { useArtistFollow } from "@/lib/hooks/useArtistFollow";
 
@@ -81,7 +81,7 @@ export default function CartUpsellShelf({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {companions.slice(0, 2).map((upsell) => (
+        {companions.slice(0, COMPANION_LIMIT).map((upsell) => (
           <div
             key={upsell.variantId}
             className="p-3 rounded-xl bg-[#FDF9F3]/70 border border-[#E8DFC8] flex items-center justify-between gap-3 hover:bg-[#FDF9F3] transition-colors"

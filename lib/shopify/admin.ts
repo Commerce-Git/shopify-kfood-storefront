@@ -814,7 +814,7 @@ export async function updateArtistFollowStatus(
 
       return {
         success: true,
-        message: `You are now on the VIP priority list for ${artistName}'s upcoming studio releases.`,
+        message: `You are now following ${artistName}.`,
       };
     }
 
@@ -840,7 +840,7 @@ export async function updateArtistFollowStatus(
 
     return {
       success: true,
-      message: `You are now on the VIP priority list for ${artistName}'s upcoming studio releases.`,
+      message: `You are now following ${artistName}.`,
     };
   } catch (err: unknown) {
     console.error("[Admin API] updateArtistFollowStatus error:", err);

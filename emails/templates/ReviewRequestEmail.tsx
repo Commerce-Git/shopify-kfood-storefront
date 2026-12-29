@@ -1,3 +1,4 @@
+import { siteOrigin } from "../../lib/config/site";
 import * as React from "react";
 import {
   Body,
@@ -12,8 +13,8 @@ import {
   Section,
   Text,
   Tailwind,
-} from "@react-email/components";
-import { COUPON_CONFIG } from "../../lib/coupon-config";
+} from "react-email";
+import { COUPONS_ENABLED, COUPON_CONFIG, COUPON_DISCOUNT_LABEL, REVIEW_LINK_DAYS } from "../../lib/coupon-config";
 import { DevInspectorRibbon } from "./components/DevInspectorRibbon";
 import { SellerIdentity } from "./components/SellerIdentity";
 
@@ -26,18 +27,10 @@ export interface ReviewRequestEmailProps {
 export const ReviewRequestEmail = ({
   customerName = "Valued Customer",
   reviewToken = "sample-token-123",
-  unsubscribeUrl = "https://blank-seoul-storefront.vercel.app/unsubscribe?token=sample",
+  unsubscribeUrl = `${siteOrigin}/unsubscribe?token=sample`,
 }: ReviewRequestEmailProps) => {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    "https://blank-seoul-storefront.vercel.app";
-  const reviewUrl = `${baseUrl}/review?token=${reviewToken}`;
-  const discountLabel =
-    COUPON_CONFIG.discountType === "percentage"
-      ? `${COUPON_CONFIG.discountValue}% OFF`
-      : `$${COUPON_CONFIG.discountValue} OFF`;
-
-  const previewText = `Your Blank Seoul Box arrived! Share your experience & get ${discountLabel}`;
+  const reviewUrl = `${siteOrigin}/review?token=${encodeURIComponent(reviewToken)}`;
+  const previewText = "Tell us about your Blank Seoul order";
 
   return (
     <Html>
@@ -51,36 +44,36 @@ export const ReviewRequestEmail = ({
               <Text className="text-4xl m-0">🇰🇷 📦</Text>
             </Section>
             <Heading className="text-black text-[24px] font-normal text-center p-0 my-[30px] mx-0">
-              How was your <strong>Blank Seoul Box</strong>?
+              How was your <strong>Blank Seoul order</strong>?
             </Heading>
             <Text className="text-black text-[14px] leading-[24px]">
               Hi {customerName},
             </Text>
             <Text className="text-black text-[14px] leading-[24px]">
-              Your Blank Seoul order arrived a few weeks ago — we&apos;d love to
-              hear what you think! Every review helps us curate better Korean-made products for
-              our collection. Your honest opinion matters! 🙌
+              What did you like about your order? What could be better?
+              Your review helps other shoppers choose products made in Korea.
             </Text>
-            <Text className="text-black text-[14px] leading-[24px]">
-              As a thank you, you&apos;ll receive an{" "}
-              <strong>exclusive {discountLabel} coupon</strong> (valid for{" "}
-              {COUPON_CONFIG.validityDays} days) after sharing your experience.
-            </Text>
+            {COUPONS_ENABLED && (
+              <Text className="text-black text-[14px] leading-[24px]">
+                After submitting your review, you&apos;ll receive a{" "}
+                <strong>{COUPON_DISCOUNT_LABEL} coupon</strong> valid for {COUPON_CONFIG.validityDays} days.
+              </Text>
+            )}
             <Section className="text-center mt-[32px] mb-[32px]">
               <Button
                 className="bg-[#f97316] rounded-md text-white text-[14px] font-semibold no-underline text-center px-6 py-3"
                 href={reviewUrl}
               >
-                Yes, I Want {discountLabel} OFF! (Write a Quick Review) →
+                Write a review →
               </Button>
             </Section>
             <Text className="text-[#999999] text-[11px] leading-[18px] text-center">
-              This offer is available for {COUPON_CONFIG.tokenExpiryDays} days.
+              Your review link is valid for {REVIEW_LINK_DAYS} days.
             </Text>
             <Hr className="border border-solid border-[#eaeaea] my-[26px] mx-0 w-full" />
             <Text className="text-[#666666] text-[12px] leading-[24px] text-center mb-0">
               This email was intended for {customerName}. If you didn&apos;t
-              order a Blank Seoul Box, please ignore this email.
+              place an order with Blank Seoul, please ignore this email.
             </Text>
             <Text className="text-[#999999] text-[10px] leading-[20px] text-center mt-4">
               <SellerIdentity />
@@ -100,7 +93,7 @@ export const ReviewRequestEmail = ({
 ReviewRequestEmail.PreviewProps = {
   customerName: "Alex Morgan",
   reviewToken: "sample-token-uuid-12345",
-  unsubscribeUrl: "https://blank-seoul-storefront.vercel.app/unsubscribe?token=sample",
+  unsubscribeUrl: `${siteOrigin}/unsubscribe?token=sample`,
 } satisfies ReviewRequestEmailProps;
 
 export default ReviewRequestEmail;

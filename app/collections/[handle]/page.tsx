@@ -1,6 +1,7 @@
 import { requestMarket } from '@/lib/markets/request';
 import MarketUnavailable from '@/app/components/MarketUnavailable';
 import Link from "next/link";
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCollectionByHandle, isProductSoldOut } from "@/lib/shopify/api";
@@ -14,7 +15,7 @@ import {
 import CategoryWaitlistCard from "@/app/components/CategoryWaitlistCard";
 import ProductCard from "@/app/components/ProductCard";
 
-export const revalidate = 60; // ISR: 60s Edge SWR Cache
+export const revalidate = 60;
 
 export function generateStaticParams() {
   const collectionHandles = MASTER_COLLECTIONS.map((c) => ({ handle: c.handle }));
@@ -27,7 +28,17 @@ interface PageProps {
   searchParams: Promise<{ after?: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+// The GraphQL client uses POST. Share the result across metadata and body
+// with primitive arguments so each cursor and destination stays independent.
+const readCollection = cache((handle: string, country: string, after: string | null) =>
+  getCollectionByHandle(handle, { country, first: 48, after }));
+
+async function collectionCursor(searchParams: PageProps['searchParams']) {
+  const { after } = await searchParams;
+  return typeof after === 'string' ? after.slice(0, 2000) || null : null;
+}
+
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { handle } = await params;
   const decodedHandle = decodeURIComponent(handle);
   const market = await requestMarket();
@@ -47,7 +58,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   // 2. Individual Smart Collection Check
-  const collection = await getCollectionByHandle(targetHandle, { country });
+  const collection = await readCollection(targetHandle, country, await collectionCursor(searchParams));
   const config = getCollectionConfig(targetHandle);
 
   if (!collection) {
@@ -144,9 +155,8 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   // =========================================================================
   // Case B: Individual Smart Collection (e.g. /collections/jewelry-charms)
   // =========================================================================
-  const query = await searchParams;
-  const after = typeof query.after === 'string' ? query.after.slice(0, 2000) : null;
-  const collection = await getCollectionByHandle(targetHandle, { country, first: 48, after });
+  const after = await collectionCursor(searchParams);
+  const collection = await readCollection(targetHandle, country, after);
   const config = getCollectionConfig(targetHandle);
   const parentSuperCat = config?.superCategory ? getSuperCategory(config.superCategory) : undefined;
 

@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/app/components/AuthProvider";
 import { useAccountOrders } from "@/lib/orders/useAccountOrders";
-import { readStoredValue, writeStoredValue } from "@/lib/browser-storage";
-import type { Coupon } from "@/lib/types/coupon";
+import { useMyCoupons } from "@/lib/hooks/useMyCoupons";
 
 import AccountProfileCard from "./_components/AccountProfileCard";
 import AccountCouponVault from "./_components/AccountCouponVault";
@@ -17,86 +16,8 @@ function AccountContent() {
   const { orders, loading: ordersLoading, error: ordersError, subscribed, retry } = useAccountOrders();
   const router = useRouter();
 
-  // Coupon vault state
-  const [coupons, setCoupons] = useState<Coupon[]>([]);
-  const [couponsLoading, setCouponsLoading] = useState(true);
+  const { coupons } = useMyCoupons();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-
-  // Newsletter subscription state
-  const [newsletterEmail, setNewsletterEmail] = useState("");
-  const [newsletterStatus, setNewsletterStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [newsletterMessage, setNewsletterMessage] = useState("");
-  const [isLocallySubscribed, setIsLocallySubscribed] = useState(false);
-
-  useEffect(() => {
-    if (user?.email) {
-      setNewsletterEmail(user.email);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && user?.email) {
-      const saved = readStoredValue(`blank_seoul_subscribed_${user.email.trim().toLowerCase()}`);
-      setIsLocallySubscribed(saved === "true");
-    }
-  }, [user?.email]);
-
-  const handleNewsletterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newsletterEmail.trim()) return;
-
-    setNewsletterStatus("loading");
-    setNewsletterMessage("");
-
-    try {
-      const res = await fetch("/api/newsletter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newsletterEmail.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setNewsletterStatus("success");
-        setNewsletterMessage(data.message || "Welcome to the Collector Circle. You will receive private studio alerts.");
-        if (typeof window !== "undefined" && newsletterEmail) {
-          writeStoredValue(`blank_seoul_subscribed_${newsletterEmail.trim().toLowerCase()}`, "true");
-          setIsLocallySubscribed(true);
-        }
-      } else {
-        setNewsletterStatus("error");
-        setNewsletterMessage(data.error || "Failed to subscribe. Please try again.");
-      }
-    } catch {
-      setNewsletterStatus("error");
-      setNewsletterMessage("Network error. Please check your connection.");
-    }
-  };
-
-  useEffect(() => { setIsLocallySubscribed(subscribed); }, [subscribed, user?.id]);
-
-  // Fetch coupons
-  useEffect(() => {
-    const controller = new AbortController();
-    setCoupons([]);
-    setCouponsLoading(true);
-    async function fetchCoupons() {
-      try {
-        const res = await fetch("/api/my-coupons", { signal: controller.signal, cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          if (!controller.signal.aborted) setCoupons(data.coupons || []);
-        }
-      } catch {
-        // Silently fail — coupons are supplementary
-      } finally {
-        if (!controller.signal.aborted) setCouponsLoading(false);
-      }
-    }
-    if (!isLoading && user?.id) {
-      fetchCoupons();
-    }
-    return () => controller.abort();
-  }, [isLoading, user?.id]);
 
   useEffect(() => {
     if (!isLoading && !isLoggedIn) {
@@ -160,18 +81,10 @@ function AccountContent() {
           onSignOut={signOut}
         />
 
-        {/* 2. Collector Circle: 1-Click VIP Allocation Banner (Auto-hidden for subscribers) */}
-        <AccountCollectorCircle
-          isLocallySubscribed={isLocallySubscribed}
-          newsletterEmail={newsletterEmail}
-          onEmailChange={setNewsletterEmail}
-          newsletterStatus={newsletterStatus}
-          newsletterMessage={newsletterMessage}
-          onSubmit={handleNewsletterSubmit}
-        />
+        {!ordersLoading && !subscribed && <AccountCollectorCircle email={user?.email ?? ""} />}
 
         {/* 3. Review Reward Coupon Vault (Rendered only when active vouchers exist) */}
-        {!couponsLoading && coupons.length > 0 && (
+        {coupons.length > 0 && (
           <AccountCouponVault
             coupons={coupons}
             copiedCode={copiedCode}

@@ -1,6 +1,6 @@
 /* Node --require preload must use CommonJS before Next starts. */
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { graphql, variants, products } = require('./purchase-fixtures.cjs');
+const { graphql, variants, products, catalogProfiles } = require('./purchase-fixtures.cjs');
 const { readFileSync } = require('node:fs');
 const state = () => process.env.PURCHASE_TEST_STATE ? readFileSync(process.env.PURCHASE_TEST_STATE, 'utf8') : '';
 const original = global.fetch;
@@ -29,6 +29,18 @@ global.fetch = async (input, init) => {
    const columns = new URL(url).searchParams.get('select')?.split(',') ?? [];
    if (!columns.length || columns.some(column => !['artist_name', 'artist_name_en', 'avatar_url', 'bio'].includes(column.trim()))) {
      return Response.json({code:'42703', message:'Unsupported artist profile projection'}, {status:400});
+   }
+   const scenario = state();
+   if (['catalog', 'catalog-edited', 'catalog-outage'].includes(scenario)) {
+     const params = new URL(url).searchParams;
+     const offset = Number(params.get('offset'));
+     const limit = Number(params.get('limit'));
+     if (limit !== 500 || params.get('order') !== 'id.asc') throw new Error('Expected ordered, bounded profile reads');
+     if (scenario === 'catalog-outage' && offset === 9500) return Response.json({code:'unavailable'}, {status:503});
+     const rows = catalogProfiles(offset, limit);
+     // The first displayed maker is on the 20th source page. Page 1 is unchanged.
+     if (scenario === 'catalog-edited' && offset === 9500) rows[499].artist_name = '수정된 작가';
+     return Response.json(rows);
    }
    return Response.json([
      {artist_name: 'Empty Maker', artist_name_en:'Empty Maker'},

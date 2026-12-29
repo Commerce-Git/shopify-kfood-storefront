@@ -1,19 +1,19 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useStoredValue } from "@/lib/hooks/useStoredValue";
 import { useCart } from "@/app/components/CartProvider";
-import { useAuth } from "@/app/components/AuthProvider";
-import { getProductByHandle } from "@/lib/shopify/api";
+import { useMyCoupons } from "@/lib/hooks/useMyCoupons";
+import { useCartVariants } from "./_hooks/useCartVariants";
 import type { CartItem } from "@/lib/shopify/types";
-import type { AvailableCoupon } from "@/lib/types/coupon";
+import { COUPONS_ENABLED, COUPON_CONFIG } from "@/lib/coupon-config";
+import { checkoutIssue } from "@/lib/cart/checkout";
 import { useCartCheckout } from "./_hooks/useCartCheckout";
 import { useCartUpsells } from "./_hooks/useCartUpsells";
 import BagAdditionNotice from "../components/BagAdditionNotice";
 import { BagPriceStatus } from "../components/BagPriceStatus";
 import { useMarket } from "../components/MarketProvider";
-import CartItemList, { type ProductVariantOption } from "./_components/CartItemList";
+import CartItemList from "./_components/CartItemList";
 import CartUpsellShelf from "./_components/CartUpsellShelf";
 import CartCouponDrawer from "./_components/CartCouponDrawer";
 import CartBackupModal from "./_components/CartBackupModal";
@@ -25,42 +25,35 @@ export default function CartPage() {
   const {
     items,
     itemCount,
-    subtotal, pricing,
+    subtotalCents, pricing,
     addToCart,
     removeFromCart,
     updateQuantity,
     actions, isCartOpen,
-    backupToStorageOnly,
-    restoreFromBackup,
-    dismissBackup,
-    getCheckoutBackup,
   } = useCart();
 
-  const { user } = useAuth();
-  const backupSnapshot = useStoredValue("blank-seoul-checkout-backup");
-  const backup = useMemo(() => backupSnapshot ? getCheckoutBackup() : null, [backupSnapshot, getCheckoutBackup]);
-  const [productVariantsMap, setProductVariantsMap] = useState<Record<string, ProductVariantOption[]>>({});
-  const [couponResult, setCouponResult] = useState<{ email: string; coupon: AvailableCoupon | null } | null>(null);
-  const availableCoupon = couponResult?.email === user?.email ? couponResult?.coupon ?? null : null;
-  const [couponSelection, setCouponSelection] = useState<{ email?: string; code: string } | null>(null);
-  const appliedCoupon = couponSelection?.email === user?.email && couponSelection?.code === availableCoupon?.code ? couponSelection?.code ?? null : null;
-  const couponLoading = !!user?.email && couponResult?.email !== user.email;
+  const { owner, coupons, loading: couponLoading } = useMyCoupons();
+  const productVariantsMap = useCartVariants(items, country);
+  const availableCoupon = coupons.find(coupon => coupon.status === "active") ?? null;
+  const [couponSelection, setCouponSelection] = useState<{ owner: string; code: string } | null>(null);
+  const appliedCoupon = couponSelection?.owner === owner && couponSelection.code === availableCoupon?.code
+    ? couponSelection.code : null;
 
-  // Hook 1: Checkout execution & redirection
+  const checkoutProblem = isStoreLive() ? checkoutIssue(items.length, subtotalCents) : null;
   const { loading, isRedirecting, error, handleCheckout } = useCartCheckout({
     items,
     appliedCoupon,
     confirmPrices: pricing.confirm,
     refreshPrices: pricing.retry,
-    backupToStorageOnly,
+    rejectDestination: pricing.rejectDestination,
+    checkoutProblem,
   });
 
   const handleProceedToCheckout = () => {
-    if (!isStoreLive() || !pricing.ready || actions.checking) return;
+    if (!isStoreLive() || !pricing.ready || actions.checking || checkoutProblem) return;
     handleCheckout();
   };
 
-  // Hook 2: Contextual upsells & live stock checking
   const {
     companions,
     artistsToFollow,
@@ -72,48 +65,8 @@ export default function CartPage() {
     addToCart,
   });
 
-  // Keep requests scoped to the current account and ignore stale responses.
-  useEffect(() => {
-    const email = user?.email;
-    if (!email) return;
-    const controller = new AbortController();
-    fetch("/api/my-coupons", { signal: controller.signal })
-      .then(res => res.json())
-      .then(data => {
-        if (!controller.signal.aborted) setCouponResult({ email, coupon: data.coupons?.find(
-          (c: AvailableCoupon & { status: string }) => c.status === "active"
-        ) ?? null });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCouponResult({ email, coupon: null });
-      });
-    return () => controller.abort();
-  }, [user?.email]);
-
-  const productHandlesKey = JSON.stringify(Array.from(new Set(items.filter(item => item.variantTitle && item.variantTitle !== 'Default Title').map(item => item.productHandle))).sort());
-
-  // Fetch product variants for multi-variant items in cart
-  useEffect(() => {
-    if (!country) return;
-    const controller = new AbortController();
-    const handles: string[] = JSON.parse(productHandlesKey);
-    void Promise.all(handles.map(async handle => {
-      try {
-        const product = await getProductByHandle(handle, { country, signal: controller.signal });
-        if (controller.signal.aborted || !product) return;
-        const variants = product.variants.edges.map(({ node }) => ({
-          id: node.id, title: node.title,
-          availableForSale: node.availableForSale, image: node.image,
-        }));
-        setProductVariantsMap(previous => ({ ...previous, [handle]: variants }));
-      } catch { /* Checkout performs authoritative availability validation. */ }
-    }));
-    return () => controller.abort();
-    // Quantity edits do not change the product handles that need fetching.
-  }, [productHandlesKey, country]);
-
   const handleOptionChange = (item: CartItem, newVariantId: string) => {
-    const variants = productVariantsMap[item.productHandle];
+    const variants = productVariantsMap.get(item.productHandle);
     const targetVariant = variants?.find((v) => v.id === newVariantId);
     if (!targetVariant || !targetVariant.availableForSale) return;
 
@@ -122,14 +75,7 @@ export default function CartPage() {
       variantId: targetVariant.id,
       variantTitle: targetVariant.title,
       price: undefined,
-      image: targetVariant.image
-        ? {
-            url: targetVariant.image.url,
-            altText: targetVariant.image.altText || item.title,
-            width: 500,
-            height: 500,
-          }
-        : item.image,
+      image: targetVariant.image ?? item.image,
     });
   };
 
@@ -167,39 +113,27 @@ export default function CartPage() {
             className="text-2xl sm:text-3xl font-extrabold text-[#18181B] mb-3"
             style={{ fontFamily: "var(--font-heading)" }}
           >
-            Your Blank Seoul Box is Waiting!
+            Your cart is empty
           </h1>
           <p className="text-sm text-[#71717A] mb-8 leading-relaxed">
-            Looks like you haven&apos;t added any authentic Korean treasures to your collection yet.
+            Explore products made in Korea and shipped from Korea.
           </p>
 
-          {backup && (
-            <CartBackupModal
-              backup={backup}
-              onRestore={restoreFromBackup}
-              onDismiss={() => {
-                dismissBackup();
-              }}
-            />
-          )}
+          <CartBackupModal />
 
-          <Link href="/" className="btn-primary inline-flex items-center gap-2 text-sm font-bold py-3.5 px-8">
-            Yes, Build My Blank Seoul Box! →
+          <Link href="/collections" className="btn-primary inline-flex items-center gap-2 text-sm font-bold py-3.5 px-8">
+            Shop all products →
           </Link>
         </div>
       </div>
     );
   }
 
-  // Calculate discount when coupon is applied
-  let discountAmount = 0;
-  if (appliedCoupon && availableCoupon) {
-    const match = availableCoupon.discountLabel.match(/(\d+)%/);
-    if (match) {
-      discountAmount = subtotal * (parseInt(match[1]) / 100);
-    }
-  }
-  const finalTotal = subtotal - discountAmount;
+  const discountCents = COUPONS_ENABLED && appliedCoupon && subtotalCents !== null
+    ? Math.min(subtotalCents, COUPON_CONFIG.discountType === "percentage"
+      ? Math.round(subtotalCents * COUPON_CONFIG.discountValue / 100)
+      : Math.round(COUPON_CONFIG.discountValue * 100))
+    : 0;
 
   return (
     <div className="flex-1 pt-4 pb-40 sm:pt-0 lg:pb-24 bg-[#FAF9F6]">
@@ -262,7 +196,7 @@ export default function CartPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left Column: Items, Upsells, and Coupons */}
           <fieldset disabled={loading || actions.checking} className="lg:col-span-7 xl:col-span-7 min-w-0 space-y-6">
-            {backup && <CartBackupModal backup={backup} onRestore={restoreFromBackup} onDismiss={dismissBackup} />}
+            <CartBackupModal />
             {!isCartOpen && <BagAdditionNotice />}
             {isStoreLive() ? <div className="hidden lg:block empty:hidden"><BagPriceStatus /></div> : <BagPriceStatus />}
             <CartItemList
@@ -282,20 +216,22 @@ export default function CartPage() {
               onAddUpsell={handleAddUpsell}
             />
 
-            <CartCouponDrawer
-              availableCoupon={availableCoupon}
-              appliedCoupon={appliedCoupon}
-              couponLoading={couponLoading}
-              onApplyCoupon={(code: string) => setCouponSelection({ email: user?.email, code })}
-              onRemoveCoupon={() => setCouponSelection(null)}
-            />
+            {COUPONS_ENABLED && (
+              <CartCouponDrawer
+                availableCoupon={availableCoupon}
+                appliedCoupon={appliedCoupon}
+                couponLoading={couponLoading}
+                onApplyCoupon={(code: string) => setCouponSelection({ owner, code })}
+                onRemoveCoupon={() => setCouponSelection(null)}
+              />
+            )}
           </fieldset>
 
           {/* Right Column: Order Summary */}
           <CartOrderSummary
-            subtotal={subtotal}
-            discountAmount={discountAmount}
-            finalTotal={finalTotal}
+            subtotalCents={subtotalCents}
+            discountCents={discountCents}
+            checkoutProblem={checkoutProblem}
             discountLabel={availableCoupon?.discountLabel}
             blocked={!pricing.ready || actions.checking}
             loading={loading}

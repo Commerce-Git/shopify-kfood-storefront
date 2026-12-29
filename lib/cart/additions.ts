@@ -1,6 +1,7 @@
 import type { CartItem } from '../shopify/types.ts';
 import type { MappedOrder } from '../shopify/admin.ts';
 import { canBuy, fetchBagPrices, isUsdAmount, type BagQuote, type SaleIssue } from './market-prices.ts';
+import { usdCents } from './money.ts';
 
 // A prior order or wishlist price is never a quote for the current destination.
 export type RequestedItem = Omit<CartItem, 'price' | 'stockLimit'> & { price?: string };
@@ -59,7 +60,7 @@ export async function checkAdditions(country: string, current: CartItem[], incom
       skipped.push({ item, reason: 'CHECK_FAILED' });
     } else {
       const previous = item.price ?? existing.get(item.variantId)?.price;
-      if (isUsdAmount(previous) && Number(previous) !== Number(quote.amount)) previousPrices[quote.id] = previous;
+      if (isUsdAmount(previous) && usdCents(previous) !== usdCents(quote.amount)) previousPrices[quote.id] = previous;
       accepted.push({ ...item, price: quote.amount, stockLimit: quote.maxQuantity });
     }
   }

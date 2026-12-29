@@ -231,3 +231,145 @@ test('concurrent counts are isolated per market and studio, then released', asyn
   await countArtistWorks('US',['Studio']);
   assert.equal(stub.mock.callCount(),4);
 });
+
+async function directoryFixture() {
+  const { outputText } = ts.transpileModule(readFileSync('lib/artist-directory.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const head = Array.from({ length: 500 }, (_, i) => account('Studio ' + i));
+  const source = { now: 0, last: 'Before', fail: false, delay: undefined as Promise<void> | undefined };
+  const stale = new Set<number>();
+  const background: Promise<void>[] = [];
+  const entries = new Map<number, unknown>();
+  const checks: number[] = [];
+  const offsets: number[] = [];
+  const query = {
+    select(fields: string) {
+      assert.equal(fields, 'artist_name, artist_name_en, avatar_url');
+      return this;
+    },
+    order(field: string) { assert.equal(field, 'id'); return this; },
+    range(start: number, end: number) {
+      offsets.push(start);
+      assert.equal(end - start, 499);
+      return this;
+    },
+    abortSignal(signal: AbortSignal) { assert.ok(signal instanceof AbortSignal); return this; },
+    async retry(enabled: boolean) {
+      assert.equal(enabled, false);
+      const offset = offsets.at(-1);
+      if (source.delay) await source.delay;
+      if (!offset) return { data: head };
+      return source.fail ? { error: { code: 'unavailable' } } : { data: [account(source.last)] };
+    },
+  };
+  const loaded: { artistDirectory?: () => Promise<ReturnType<typeof groupStudios> | null> } = {};
+  const deps: Record<string, unknown> = {
+    'node:crypto': await import('node:crypto'),
+    'react': { cache: (fn: unknown) => fn },
+    'next/cache': { unstable_cache: (fn: (offset: number) => Promise<unknown>, _key: string[], options: { revalidate: number; tags: string[] }) => {
+      assert.equal(options.revalidate, 300);
+      assert.equal(options.tags.join(','), 'artist-profiles');
+      return async (offset: number) => {
+        checks.push(offset);
+        if (!entries.has(offset)) entries.set(offset, await fn(offset));
+        else if (stale.has(offset)) {
+          // Each request that hits a stale Next entry can start a new callback.
+          background.push(fn(offset).then(value => {
+            entries.set(offset, value);
+            stale.delete(offset);
+          }).catch(() => {}));
+        }
+        return entries.get(offset);
+      };
+    } },
+    './artist-cache': await import('../../lib/artist-cache.ts'),
+    './artists': { groupStudios },
+    './supabase/admin': { supabaseAdmin: { from: () => query } },
+  };
+  runInNewContext(outputText, {
+    Date: { now: () => source.now }, exports: loaded, process: { env: {} }, AbortSignal, require: (name: string) => deps[name],
+    console: { error() {} },
+  });
+  return { read: loaded.artistDirectory!, source, offsets, checks, entries, stale, background };
+}
+
+test('directory rebuilds only when a page changes and never publishes a partially failed read', async () => {
+  const { read, source, offsets, checks, entries } = await directoryFixture();
+  const [one, two] = await Promise.all([read(), read()]);
+  assert.deepEqual(offsets, [0,500]);
+  assert.equal(one, two);
+  assert.equal(one?.studios.length, 501);
+  assert.equal(await read(), one);
+  assert.deepEqual(checks, [0, 500, 0]);
+  // An explicit tag purge can return identical first-page content at the same instant.
+  entries.clear();
+  assert.equal(await read(), one);
+  assert.deepEqual(checks.slice(-2), [0, 500]);
+  entries.clear();
+  source.fail = true;
+  assert.equal(await read(), null);
+  source.fail = false;
+  source.last = 'After';
+  const next = await read();
+  assert.notEqual(next, one);
+  assert.ok(next?.byVendor.has('After'));
+  assert.ok(!next?.byVendor.has('Before'));
+});
+
+test('directory cannot hide an older tail page behind a fresher first page', async () => {
+  const { read, source, checks, entries } = await directoryFixture();
+  const before = await read();
+  source.now = 100000;
+  entries.delete(0);
+  assert.equal(await read(), before);
+  assert.deepEqual(checks, [0, 500, 0, 500]);
+  source.now = 299999;
+  assert.equal(await read(), before);
+  assert.equal(checks.length, 5);
+
+  // Next can serve stale data once while revalidating it in the background.
+  source.now = 300000;
+  assert.equal(await read(), before);
+  assert.deepEqual(checks.slice(-2), [0, 500]);
+  source.last = 'Refreshed';
+  entries.delete(500);
+  const next = await read();
+  assert.ok(next?.byVendor.has('Refreshed'));
+  assert.ok(!next?.byVendor.has('Before'));
+  assert.equal(await read(), next);
+  assert.deepEqual(checks.slice(-3), [0, 500, 0]);
+});
+
+test('stale hits share one complete directory during background refresh and release it on failure', async () => {
+  const { read, source, stale, offsets, background, entries } = await directoryFixture();
+  const before = await read();
+  source.now = 300001;
+  source.last = 'Updated';
+  stale.add(0);
+  stale.add(500);
+  let release!: () => void;
+  source.delay = new Promise<void>(resolve => { release = resolve; });
+  for (let i = 0; i < 24; i++) assert.equal(await read(), before);
+  assert.deepEqual(offsets, [0, 500, 0, 500]);
+  release();
+  await Promise.all(background);
+  const changed = await read();
+  assert.ok(changed?.byVendor.has('Updated'));
+  assert.ok(!changed?.byVendor.has('Before'));
+
+  source.now += 300001;
+  source.fail = true;
+  stale.add(500);
+  source.delay = new Promise<void>(resolve => { release = resolve; });
+  assert.equal(await read(), changed);
+  assert.equal(await read(), changed);
+  assert.equal(offsets.length, 5);
+  release();
+  await Promise.all(background);
+  source.fail = false;
+  source.last = 'Recovered';
+  stale.clear();
+  entries.clear();
+  assert.ok((await read())?.byVendor.has('Recovered'));
+});

@@ -11,7 +11,12 @@ export async function loadActiveCountries(): Promise<string[]> {
   return data.map(row => row.country);
 }
 
-const cachedCountries = unstable_cache(loadActiveCountries, ['active-shipping-destinations'], { revalidate: 60 });
+// A stale cache hit resolves before Next finishes its background refresh.
+let refreshing: Promise<string[]> | undefined;
+const cachedCountries = unstable_cache(() => {
+  refreshing ??= loadActiveCountries().finally(() => { refreshing = undefined; });
+  return refreshing;
+}, ['active-shipping-destinations'], { revalidate: 60 });
 
 // Coalesce concurrent cache misses. Only the public list is shared across requests.
 let pending: Promise<string[] | null> | undefined;

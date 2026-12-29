@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import ArtistFollowButton from "@/app/components/ArtistFollowButton";
 import { useArtistFollow } from "@/lib/hooks/useArtistFollow";
-import type { ArtistToFollow } from "@/app/api/cart-companions/route";
+import type { ArtistToFollow } from "@/lib/cart/companions";
 
 interface CartArtistFollowCardProps {
   artist: ArtistToFollow;

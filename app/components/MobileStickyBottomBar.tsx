@@ -5,7 +5,7 @@ import { blockedLabel, SaleStatus } from "./SaleStatus";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Image from "next/image";
 import type { ShopifyProduct } from "@/lib/shopify/types";
-import { formatPrice } from "@/lib/shopify/api";
+import { formatUsd, lineCents } from "@/lib/cart/money";
 import { useCart } from "./CartProvider";
 import { isWishlisted, toggleWishlist, subscribeWishlist } from "@/lib/wishlist";
 import Modal from './Modal';
@@ -395,7 +395,7 @@ export default function MobileStickyBottomBar({
                   ) : blocked ? (
                     blockedLabel(quote)
                   ) : (
-                    `Add to Cart · ${formatPrice(String(Number(quote?.amount) * quantity), "USD")}`
+                    `Add to Cart · ${formatUsd(lineCents(quote?.amount, quantity))}`
                   )}
                 </button>
               </div>

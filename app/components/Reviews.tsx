@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState, useEffect } from "react";
-import type { Review, ReviewItem } from "@/lib/types/review";
+import { useRef } from "react";
+import type { ReviewItem } from "@/lib/types/review";
 
 export type { ReviewItem };
 
@@ -37,49 +37,15 @@ function timeAgo(dateStr: string): string {
 }
 
 interface ReviewsProps {
-  initialReviews?: ReviewItem[];
-  initialAvgRating?: number | null;
+  reviews: ReviewItem[];
+  averageRating: number;
   title?: string;
   subtitle?: string;
 }
 
-export default function Reviews({ initialReviews, initialAvgRating, title, subtitle }: ReviewsProps = {}) {
+export default function Reviews({ reviews, averageRating, title, subtitle }: ReviewsProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [reviews, setReviews] = useState<Review[]>((initialReviews as Review[]) || []);
-  const [averageRating, setAverageRating] = useState(initialAvgRating ?? 0);
-  const [totalCount, setTotalCount] = useState(initialReviews?.length || 0);
-  const [loaded, setLoaded] = useState(Boolean(initialReviews && initialReviews.length > 0));
-
-  useEffect(() => {
-    // If initialReviews already provided by server, skip redundant client-side fetch
-    if (initialReviews && initialReviews.length > 0) {
-      setReviews(initialReviews as Review[]);
-      setAverageRating(initialAvgRating ?? 0);
-      setTotalCount(initialReviews.length);
-      setLoaded(true);
-      return;
-    }
-
-    async function fetchReviews() {
-      try {
-        const res = await fetch("/api/review");
-        if (!res.ok) return;
-        const data = await res.json();
-
-        if (data.reviews && data.reviews.length > 0) {
-          setReviews(data.reviews);
-          setAverageRating(data.averageRating);
-          setTotalCount(data.totalCount);
-        }
-      } catch {
-        // silently fail
-      } finally {
-        setLoaded(true);
-      }
-    }
-
-    fetchReviews();
-  }, [initialReviews, initialAvgRating]);
+  const totalCount = reviews.length;
 
   const scroll = (direction: "left" | "right") => {
     if (!scrollRef.current) return;
@@ -89,15 +55,6 @@ export default function Reviews({ initialReviews, initialAvgRating, title, subti
       behavior: "smooth",
     });
   };
-
-  // Don't render until loaded
-  if (!loaded) return null;
-
-  // Hide completely until we have a critical mass of social proof (10 reviews)
-  // Weak social proof (e.g., only 1-3 reviews) hurts conversion rates.
-  if (reviews.length < 10) {
-    return null;
-  }
 
   return (
     <section className="section bg-transparent text-white overflow-hidden" id="reviews">

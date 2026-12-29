@@ -1,5 +1,7 @@
 # 한국 제조·한국 출고 표현 검토 — 2026-10-03
 
+> **2026-12-29 후속** · 아래 표의 과거 문구와 경로는 10월 조사 기록이다. 미사용 홈·배너·상품 배지 컴포넌트는 정리했다. 빈 장바구니, 재주문, 오픈 알림, 리뷰 및 관련 메일의 예전 박스 상품 표현도 정리했다. [현재 홈](../../app/page.tsx)과 [메일 발송 경로](../../emails/EMAIL_PIPELINE.md)를 참고한다.
+
 **2026-10-04 후속:** 모바일 검토에서 상품 담기 영역의 `crafting slots`와 재고 미추적 시 `Made to Order` 표현을 추가로 확인했다. 판매 가능 수량을 제조 방식으로 해석하지 않도록 `Available to order` 또는 실제 판매 가능 수량으로 변경했다. [모바일 검토 기록](MOBILE_UX_AUDIT.md)을 따른다.
 
 **최신 상태: 사용자 후속 진행 요청에 따라 공통 문구와 기본 생성 경로를 로컬 코드에 적용했다.** §1–§8과 증거 JSON은 수정 전 조사 기록이다. 실제 적용 범위·검증·남은 작업은 [§9](#9-후속-구현-및-검증--2026-10-03)를 따른다. 배포와 기존 Shopify 데이터 변경은 수행하지 않았다.
@@ -54,7 +56,7 @@
 | P08 | [FAQ](../../app/components/FAQ.tsx:94), [이용약관](../../app/policies/terms/page.tsx:64), [배송정책](../../app/policies/shipping/page.tsx:62), [반품정책](../../app/policies/returns/page.tsx:112) | hand-finished brass, artisanal craftsmanship, artisan accessories·packaging 등 | 상품 유형을 한정한 설명인지 전체 규칙인지 구분해야 한다. hand-finished는 해당 상품 근거가 있을 때만 쓰며 제조 방식과 무관한 배송·반품 책임은 유지한다. 이번 검토는 정책의 법적 적합성 검증이 아니다. |
 | P09 | [주문 조회 화면](../../app/order-lookup/page.tsx:339), [고객용 단계 바](../../app/components/OrderStatusBar.tsx:10), [상태 매핑](../../lib/shopify/order-utils.ts:24) | `master artisans`, `Your Korean artisan box...`, `Live Crafting & Delivery Status`, `Crafting` | 제작 대기·상품 준비를 모두 수작업으로 해석하는 인상이다. 고객 표시 문구를 `Preparing` 등으로 바꾸는 것을 제안한다. 내부 status `crafting`은 데이터 계약이므로 단순 문구 정리로 변경하지 않는다. |
 | P10 | [수신거부 화면](../../app/unsubscribe/page.tsx:116), [작가 알림 기본값](../../app/api/artists/broadcast/route.ts:79) | `Korean artisan drops`, `Artisan Studio` | 구매 후 안내·알림에서도 범위가 다시 좁아진다. 중립적인 새 상품·브랜드/작가 표현으로 검토할 대상이다. |
-| P11 | [상품 미리보기 기본값](../../lib/shopify/preview-adapter.ts:22) | `Korean Traditional Artisan Craft`, `Korean Handicraft ... master artisans`, `Master Artisan` | 미리보기에서 실제 정보가 없어도 장인·수공예 속성을 생성한다. `Product Preview`, 중립적인 공급자 기본값 등을 제안한다. 실제로 입력된 상품 사실과 기본값은 구분한다. |
+| P11 | 상품 미리보기 기본값 (당시 `lib/shopify/preview-adapter.ts:22`) | `Korean Traditional Artisan Craft`, `Korean Handicraft ... master artisans`, `Master Artisan` | 미리보기에서 실제 정보가 없어도 장인·수공예 속성을 생성한다. `Product Preview`, 중립적인 공급자 기본값 등을 제안한다. 실제로 입력된 상품 사실과 기본값은 구분한다. |
 
 `ProductCareBadges.tsx` 역시 categoryMaster를 소비하지만 이번 정적 그래프에서는 외부 사용 연결을 찾지 못했다. 현재 상품 상세의 확인된 렌더링 경로는 `ProductInteractive → ProductTrustAccordions → getCategoryCareStandards`다.
 
@@ -74,15 +76,15 @@
 
 | 파일 | 남아 있는 문구 |
 | --- | --- |
-| [EtsyHeroBanner](../../app/components/EtsyHeroBanner.tsx:27) | `Every single piece is personally handmade...` |
-| [HowItWorks](../../app/components/HowItWorks.tsx:25) | `No factories, no mass production.` |
-| [PlatformHero](../../app/components/PlatformHero.tsx:54) | `handcrafted treasures`, personally handmade |
-| [ArtisanSpotlight](../../app/components/ArtisanSpotlight.tsx:25) | `Individually handcrafted with care` |
-| [Hero](../../app/components/Hero.tsx:104) | `AUTHENTIC HANDCRAFTED MASTERPIECES` |
-| [BrandStory](../../app/components/BrandStory.tsx:45) | `We are not a factory`, 모든 상품을 independent artisans 제작으로 설명 |
-| [NewsletterCTA](../../app/components/NewsletterCTA.tsx:68) | `new handcrafted collections` |
-| [ArtisanRecruitmentCTA](../../app/components/ArtisanRecruitmentCTA.tsx:25) | Korean Heritage Artisan 전용 모집 |
-| [PlatformHeroBanners](../../app/components/PlatformHeroBanners.tsx:26) | 특정 아틀리에·장인 강조. 현재 연결 미발견 |
+| EtsyHeroBanner (당시 `app/components/EtsyHeroBanner.tsx:27`) | `Every single piece is personally handmade...` |
+| HowItWorks (당시 `app/components/HowItWorks.tsx:25`) | `No factories, no mass production.` |
+| PlatformHero (당시 `app/components/PlatformHero.tsx:54`) | `handcrafted treasures`, personally handmade |
+| ArtisanSpotlight (당시 `app/components/ArtisanSpotlight.tsx:25`) | `Individually handcrafted with care` |
+| Hero (당시 `app/components/Hero.tsx:104`) | `AUTHENTIC HANDCRAFTED MASTERPIECES` |
+| BrandStory (당시 `app/components/BrandStory.tsx:45`) | `We are not a factory`, 모든 상품을 independent artisans 제작으로 설명 |
+| NewsletterCTA (당시 `app/components/NewsletterCTA.tsx:68`) | `new handcrafted collections` |
+| ArtisanRecruitmentCTA (당시 `app/components/ArtisanRecruitmentCTA.tsx:25`) | Korean Heritage Artisan 전용 모집 |
+| PlatformHeroBanners (당시 `app/components/PlatformHeroBanners.tsx:26`) | 특정 아틀리에·장인 강조. 현재 연결 미발견 |
 
 정적 추적은 일반 import/export 연결을 확인한 것이다. 전체 미사용 코드 제거 판정이나 동적 로딩의 완전 검증은 아니다.
 
@@ -102,7 +104,7 @@
 
 - [상품 게시 기본 설명](../../../blank-seoul-admin/lib/shopify/publishProduct.ts:229): 영문 설명이 없으면 `Authentic Korean Handicraft...`를 생성한다. storefront만 고치면 신규 상품에서 재발할 수 있는 경로다.
 - [상담 답변 생성기](../../../blank-seoul-admin/lib/inquiries/replySynthesizer.ts:24): `standard handcrafted editions`, `individually handcrafted`, 배송 안내의 `Your handcrafted pieces`와 준비 중 안내의 `being handcrafted`를 자동 문장에 포함한다. 모든 상품에 맞는지 확인·보완해야 한다. 실제 고객 발송은 수행하지 않았다.
-- [컬렉션 재편 API](../../../blank-seoul-admin/app/api/admin/reorganize-collections/route.ts:73): `all ... Korean handcrafted masterpieces`를 컬렉션 설명에 생성하는 코드가 있다. 현재 실행 여부와 기존 Shopify 컬렉션 설명은 확인하지 않았다.
+- 컬렉션 재편 API (당시 `blank-seoul-admin/app/api/admin/reorganize-collections/route.ts:73`): `all ... Korean handcrafted masterpieces`를 컬렉션 설명에 생성하는 코드가 있다. 현재 실행 여부와 기존 Shopify 컬렉션 설명은 확인하지 않았다.
 - 분류용 AI 프롬프트, 샘플 상품, 통관명 기본값에도 handicraft 표현이 있다. 분류·통관 계약 변경까지 이번 공개 문구 검토로 자동 실행하지 않는다.
 
 Admin은 관련 생성 경로만 읽기 검토했으며 전수 분석·수정·배포를 하지 않았다.
@@ -133,7 +135,7 @@ Admin은 관련 생성 경로만 읽기 검토했으며 전수 분석·수정·�
 - **상품·구매:** categoryMaster 12개 공통 footer의 handcrafted를 제거했다. 분류되지 않은 상품의 handmade 배지·수작업 이야기·자동 인증 추정을 제거하고 한국 제조/한국 출고·상품별 관리 안내로 바꿨다. 카테고리 ID와 분류 로직은 유지했다. 장바구니 추천·위시리스트·상품 JSON-LD 기본 분류·미리보기 기본 설명도 정리했다.
 - **고객 안내:** FAQ·배송/반품/약관의 공급자·제조 방식 표현을 조정했다. 고객 주문 표시 `Crafting`은 `Preparing`으로 바꾸고 내부 상태 값 `crafting`은 유지했다. 고객지원 작가 맥락 표시는 `Maker / Brand`로 바꿨다.
 - **이메일:** ArtistDropEmail의 `100% Handcrafted`, 장인 인증서·특정 가마 생산량·일괄 사은품 등 실제 상품 입력과 무관한 기본 주장을 제거했다. 한국 제조·한국 출고와 상품 페이지 확인 안내로 교체했다. 리뷰 요청 이메일의 공통 artisan 표현도 정리했다. ArtistDropEmail 실제 렌더링에서 발견한 기존 Tailwind/Head 구조 오류를 고쳐 HTML 생성을 확인했다. 수신거부 링크와 뉴스레터 EmailConsentNotice를 유지했다.
-- **Admin 재생성 방지:** [상품 게시 기본값](../../../blank-seoul-admin/lib/shopify/publishProduct.ts), [작가 상품 미리보기](../../../blank-seoul-admin/app/artist/dashboard/components/StorePreviewModal.tsx), [영문 상담 합성](../../../blank-seoul-admin/lib/inquiries/replySynthesizer.ts), [빠른 상담 답변](../../../blank-seoul-admin/app/manage/inquiries/components/InquiryActionComposer.tsx), [컬렉션 설명 생성](../../../blank-seoul-admin/app/api/admin/reorganize-collections/route.ts), [상품 분류 프롬프트](../../../blank-seoul-admin/app/api/manage/auto-categorize/route.ts)를 정리했다. 분류 프롬프트는 상품 유형·제공된 사실을 사용하도록 했다. 해당 API 실행이나 고객 발송은 하지 않았다.
+- **Admin 재생성 방지:** [상품 게시 기본값](../../../blank-seoul-admin/lib/shopify/publishProduct.ts), 작가 상품 미리보기 (당시 `blank-seoul-admin/app/artist/dashboard/components/StorePreviewModal.tsx`), [영문 상담 합성](../../../blank-seoul-admin/lib/inquiries/replySynthesizer.ts), [빠른 상담 답변](../../../blank-seoul-admin/app/manage/inquiries/components/InquiryActionComposer.tsx), 컬렉션 설명 생성 (당시 `blank-seoul-admin/app/api/admin/reorganize-collections/route.ts`), [상품 분류 프롬프트](../../../blank-seoul-admin/app/api/manage/auto-categorize/route.ts)를 정리했다. 분류 프롬프트는 상품 유형·제공된 사실을 사용하도록 했다. 해당 API 실행이나 고객 발송은 하지 않았다.
 - **과거 컴포넌트:** 사용 연결이 확인되지 않았던 배너·브랜드 소개·모집 등에서도 모든 상품 handmade·공장 제외 문구를 제거했다. manifest의 과거 K-Food 설명을 현재 사업 방향으로 바꿨다.
 
 ### 검증 결과

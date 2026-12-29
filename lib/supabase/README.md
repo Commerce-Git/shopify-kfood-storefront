@@ -1,45 +1,22 @@
-# 🗄️ Supabase Data Architecture
+# 스토어프런트의 Supabase 사용 경계
 
-본 문서는 K-Food Storefront (Next.js 헤드리스) 아키텍처에서 **Supabase**가 사용자 데이터를 어떤 경로로 수집하고 저장하는지 정리한 가이드입니다.
+로그인, 계정별 저장 목록, 마켓·상품 판매 조건, 작가 공개 정보, 주문 보조 데이터와 리뷰를 다룬다. 공통 스키마와 업무별 책임은 [데이터 흐름](../../docs/platform-analysis/DATA_AND_FLOWS.md)과 [인터페이스 계약](../../docs/technical/interface-contract.md)을 확인한다.
 
----
+## 클라이언트 선택
 
-## 1. Supabase의 역할 (UX 전담 DB)
+| 실행 위치 | 파일 | 용도 |
+| --- | --- | --- |
+| 브라우저 | [client.ts](client.ts) | 로그인과 사용자 권한이 적용되는 테이블 접근. [인증 화면 상태](../../app/components/AuthProvider.tsx)는 이메일 링크와 Google 로그인을 사용한다. |
+| 요청별 서버 처리 | [server.ts](server.ts) | 쿠키에 연결된 사용자 확인. [주문](../../app/api/orders/route.ts)과 [배송 조회](../../app/api/track-order/route.ts)는 인증 계정 기준으로 처리한다. |
+| 세션 갱신 | [middleware.ts](middleware.ts) | [proxy.ts](../../proxy.ts)가 요청과 응답의 쿠키를 연결한다. |
+| 서버 전용 처리 | [admin.ts](admin.ts) | 서비스 역할 키를 쓰는 클라이언트. 호출자가 권한과 반환 필드를 제한한다. 클라이언트 컴포넌트에서 가져오지 않는다. |
 
-우리 시스템에서 **Shopify**가 결제, 제품, 마케팅 동의 등 핵심 CRM(Customer Relationship Management)을 담당한다면, **Supabase**는 사용자 인증(Auth), 리뷰, 피드백, 취소 사유 등 **고객 경험(UX)과 관련된 부가 데이터**를 전담하여 저장합니다.
+## 기능별 확인 위치
 
----
+- [찜](../wishlist.ts)과 [팔로우](../followed-artists.ts)는 브라우저에서도 사용자별 테이블을 읽거나 쓴다. 로그인·로그아웃·계정 전환 시 [로컬 저장소 정리](../security/account-storage.ts)를 확인한다.
+- [작가 목록](../artist-directory.ts)은 공개 이름과 이미지 필드만 조회한다. [작가 식별](../artists.ts)과 Shopify 판매자별 상품 연결은 별도 단계다.
+- [판매 국가](../markets/registry.ts)와 [마켓별 상품 가격](../cart/sale-rows.ts)은 결제 진입에 영향을 준다. 장애 시 임의의 국가나 가격을 선택하지 않는다.
+- [주문 정보 보완](../orders/enrichment.ts), [취소 요청](../../app/api/cancel-order/route.ts), [리뷰](../../app/api/review/route.ts)는 서버에서 처리한다. 문의는 [Admin 중계 경로](../../app/api/inquiries/proxyHelper.ts)를 이용한다.
+- Shopify Admin 토큰 캐시는 [서버 API 클라이언트](../shopify/admin.ts)에서 관리한다. 키, 토큰과 고객 이메일을 로그나 예제에 복사하지 않는다.
 
-## 2. 사용자 정보 저장 경로 (3가지 Data Flow)
-
-Supabase에 데이터가 기록되는 경로는 크게 3가지 파이프라인으로 나뉩니다.
-
-### Flow A. 브라우저 직접 통신 (인증)
-고객이 로그인이나 회원가입을 할 때, 브라우저는 Next.js 서버를 거치지 않고 Supabase Auth 서버와 직접 통신하여 인증을 처리합니다.
-- **경로:** 브라우저 (클라이언트) ➡️ Supabase Auth API
-- **관련 파일:** `lib/supabase/client.ts`, `app/components/AuthProvider.tsx`
-- **저장 데이터:** 사용자 이메일, 해시된 비밀번호, 보안 세션 토큰 (`auth.users` 시스템 테이블)
-
-### Flow B. Next.js API를 통한 저장 (사용자 행동)
-고객이 리뷰를 작성하거나, 주문을 취소하거나, 피드백을 남길 때 브라우저가 직접 DB에 접근하지 못하도록 Next.js 백엔드가 중계자(Proxy) 역할을 합니다.
-- **경로:** 브라우저 ➡️ Next.js API 라우트 ➡️ Supabase Database (Server Client)
-- **관련 파일:** `app/api/review/route.ts`, `app/api/cancel-order/route.ts`, `app/api/feedback/route.ts`
-- **저장 데이터:**
-  - `reviews` 테이블: 별점, 리뷰 텍스트, 이미지 URL
-  - `cancellations` 테이블: 고객이 선택한 취소 사유
-  - `feedback` 테이블: 고객의 개선 요청 사항
-
-### Flow C. 백그라운드 자동화 저장 (Cron Jobs)
-고객이 아무 행동을 하지 않아도, 스케줄링된 백그라운드 작업(Cron)이 관리자 권한(`supabaseAdmin`)을 가지고 Shopify의 데이터를 읽어와 Supabase에 강제로 주입합니다.
-- **경로:** Shopify Admin API ➡️ Next.js 서버 (Vercel Cron) ➡️ Supabase Database (Admin Client)
-- **관련 파일:** `app/api/cron/send-review-request/route.ts`, `app/api/cron/coupon-reminder/route.ts`
-- **저장 데이터:** 리뷰 작성을 위한 일회성 고유 토큰(UUID), 만료일, 발송 기록 등 (빈 껍데기 형태의 '초대장' 데이터 생성)
-
----
-
-## 3. 보안 및 권한 관리
-
-- **클라이언트 (Browser):** 오직 자신의 세션에 해당하는 권한만 가지며, RLS(Row Level Security) 정책에 의해 다른 사람의 리뷰나 주문 정보에 접근할 수 없습니다.
-- **서버 (Next.js):**
-  - `createServerClient`: 로그인한 유저의 쿠키(세션)를 바탕으로 해당 유저의 권한으로 DB에 접근합니다.
-  - `supabaseAdmin` (Service Role Key): RLS를 무시하는 최고 관리자 권한입니다. Cron Job이나 Webhook 등 백그라운드 작업에서만 제한적으로 사용됩니다.
+테이블명과 타입은 로컬 코드가 기대하는 형태다. 실제 DB의 컬럼, 정책 및 이관 상태는 [해당 환경](../../docs/environment-isolation.md)에서 별도로 확인한다. SQL 파일의 존재만으로 적용 여부를 판정할 수 없다.

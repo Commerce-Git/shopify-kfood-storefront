@@ -1,61 +1,20 @@
-# 상품 등록 요청 가이드
+# 상품 등록과 스토어프런트 확인
 
-> 이 프로젝트(storefront)는 **UI/UX 전용**입니다. 상품 등록은 `shopify-git`에서 수행합니다.
+상품 등록·편집은 [Admin의 상품 작성 단계](../../../blank-seoul-admin/doc/Product_Options_Handover_Guide.md)와 [카탈로그 관리 절차](../../../blank-seoul-admin/doc/workflows/MANAGE_CATALOG.md)를 따른다. 이 문서는 등록한 상품이 구매자에게 어떻게 보이는지 확인하는 데 사용한다.
 
-## 역할 분리
+## 등록 전 전달할 정보
 
-```
-blank-seoul-storefront          shopify-git
-─────────────────────             ───────────
-✅ UI/UX 기획 & 디자인             ✅ 상품 등록/수정/삭제
-✅ 상품 표시 (Storefront API)      ✅ FDA 메타필드 관리
-✅ 체크아웃 생성                    ✅ HS코드/SKU/무게 관리
-✅ SEO & 마케팅                    ✅ 주문 → EMS → FDA PN
-❌ 상품 등록 금지                   ✅ Supabase 동기화
-❌ Admin API 사용 금지              ✅ 재고 관리
-```
+- 판매자와 상품명, 실제 제조지, 한국 출고 여부, 대표 이미지와 설명
+- 옵션별 SKU, 가격, 판매 가능 수량과 배송에 필요한 정보
+- 재료, 크기, 사용·관리 방법과 상품별로 확인된 주의사항
 
-## 새 상품이 필요할 때
+[소싱 후보](sourcing-list.md)는 참고 자료다. 사이트의 공통 안내는 한국 제조·한국 출고를 기준으로 하고, 제작 방식은 해당 상품에서 확인된 범위만 설명한다.
 
-### 1. 이 프로젝트에서 기획
+## 등록 후 확인 순서
 
-어떤 상품이 필요한지 정리:
-- 상품명, 가격, 설명
-- 구성품 (어떤 개별 스낵을 넣을 것인지)
-- 태그 (`featured`, `limited` 등)
-- 이미지
+1. [환경 분리 기준](../environment-isolation.md)에 따라 개발 Shopify와 TEST DB가 같은 환경에 연결됐는지 확인한다. 실제 등록·승인·게시 결과는 Admin에서 확인한다.
+2. 스토어프런트에서 배송 국가를 선택해 검색과 상품 상세의 공개 여부, 가격, 이미지, 판매자 표시를 비교한다. 작가 목록은 [등록 작가 정보](../../lib/artist-directory.ts)와 연결해 확인한다.
+3. 옵션을 바꿔 SKU·가격·판매 가능 수량을 확인한다. 선택한 옵션이 그대로 장바구니에 담기는지 확인한다.
+4. 화면에 나타나지 않으면 상품 게시 상태, 해당 국가의 판매 조건, [캐시 갱신](../technical/cache-architecture.md) 순으로 조사한다. [API 호출 코드](../../lib/shopify/storefront.ts)는 환경 변수와 공통 버전을 사용한다. 문서에 스토어 토큰이나 외부 서비스 인증값을 기록하지 않는다.
 
-### 2. shopify-git에서 등록
-
-`shopify-git` 프로젝트를 열고 다음과 같이 요청:
-
-```
-"products.json에 다음 패키지 상품을 추가해줘:
-
-- SKU: MKT-SNACKBOX-01
-- 이름: Korean Snack Discovery Box
-- 가격: $39.99 (할인 전 $54.99)
-- 구성품: NS-SHRIMP-90G, OR-CHOCOPIE-468G, SY-BULDAK-140G
-- 태그: featured, gift, snack-box, limited
-- Headless 채널에 게시 필수"
-```
-
-### 3. 이 프로젝트에서 확인
-
-```bash
-# Storefront API로 상품 조회
-curl -s -X POST \
-  "https://tv7r0x-zn.myshopify.com/api/2024-10/graphql.json" \
-  -H "Content-Type: application/json" \
-  -H "X-Shopify-Storefront-Access-Token: 9446a89fffd548b95997e692fa1a5194" \
-  -d '{"query": "{ products(first: 10) { edges { node { title handle } } } }"}' \
-  | python3 -m json.tool
-```
-
-상품이 보이면 `localhost:3000`에서 UI 확인.
-
-## Headless 채널 게시 확인
-
-shopify-git에서 상품을 등록한 후, Shopify Admin에서 해당 상품이
-**Headless 채널에 게시**되어 있는지 반드시 확인하세요.
-게시되지 않으면 Storefront API에서 조회되지 않습니다.
+자동 검사의 범위는 [구매·계정 검증 기록](../technical/integration-review.md)을 참고한다. 모의 상품으로 통과한 결과와 실제 게시 상품 확인 결과를 구분한다.

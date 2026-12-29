@@ -2,6 +2,21 @@ import { createHash } from 'node:crypto';
 import { adminGraphQL } from '@/lib/shopify/admin';
 import { COUPON_CONFIG } from '@/lib/coupon-config';
 
+// Shared by the account list and the reminder job. Shopify validates applicability at checkout.
+export async function isDiscountUsed(code: string): Promise<boolean> {
+  try {
+    const { data } = await adminGraphQL(`query CheckDiscountUsage($code: String!) {
+      codeDiscountNodeByCode(code: $code) {
+        codeDiscount { ... on DiscountCodeBasic { asyncUsageCount } }
+      }
+    }`, { code });
+    return data?.codeDiscountNodeByCode?.codeDiscount?.asyncUsageCount > 0;
+  } catch {
+    // Preserve the existing best-effort usage lookup when Shopify is unavailable.
+    return false;
+  }
+}
+
 export function reviewCouponCode(token: string): string {
   return `${COUPON_CONFIG.codePrefix}-${createHash('sha256').update(`review:${token}`).digest('hex').slice(0, 20).toUpperCase()}`;
 }

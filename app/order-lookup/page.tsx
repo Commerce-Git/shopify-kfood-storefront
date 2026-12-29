@@ -1,6 +1,5 @@
 "use client";
 import Image from "next/image";
-import { readStoredValue, writeStoredValue } from "@/lib/browser-storage";
 
 import { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
@@ -9,7 +8,7 @@ import OrderStatusBar from "@/app/components/OrderStatusBar";
 import OrderPackageCard, { PartialDeliveryNotice } from "@/app/components/OrderPackageCard";
 import { getOrderStep } from "@/lib/shopify/order-utils";
 import type { OrderPackage } from "@/lib/shopify/admin";
-import EmailConsentNotice from "@/app/components/EmailConsentNotice";
+import NewsletterSignup from "@/app/components/NewsletterSignup";
 import { useAuth } from "@/app/components/AuthProvider";
 
 interface TrackingInfo {
@@ -55,62 +54,6 @@ function OrderLookupContent() {
   const [error, setError] = useState<string | null>(null);
   const [expandedTracking, setExpandedTracking] = useState<string | null>(null);
 
-  // Newsletter subscription state
-  const [newsletterEmail, setNewsletterEmail] = useState("");
-  const [newsletterStatus, setNewsletterStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [newsletterMessage, setNewsletterMessage] = useState("");
-  const [isLocallySubscribed, setIsLocallySubscribed] = useState(false);
-
-  // Check localStorage for subscription status
-  useEffect(() => {
-    if (typeof window !== "undefined" && email) {
-      const saved = readStoredValue(`blank_seoul_subscribed_${email.trim().toLowerCase()}`);
-      if (saved === "true") {
-        setIsLocallySubscribed(true);
-      } else {
-        setIsLocallySubscribed(false);
-      }
-    }
-  }, [email]);
-
-  // Sync newsletter email with search email when results are fetched
-  useEffect(() => {
-    if (result && email) {
-      setNewsletterEmail(email);
-    }
-  }, [result, email]);
-
-  const handleNewsletterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newsletterEmail.trim()) return;
-
-    setNewsletterStatus("loading");
-    setNewsletterMessage("");
-
-    try {
-      const res = await fetch("/api/newsletter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newsletterEmail.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setNewsletterStatus("success");
-        setNewsletterMessage(data.message || "Thank you for subscribing! 🎉");
-        if (typeof window !== "undefined" && newsletterEmail) {
-          writeStoredValue(`blank_seoul_subscribed_${newsletterEmail.trim().toLowerCase()}`, "true");
-          setIsLocallySubscribed(true);
-        }
-      } else {
-        setNewsletterStatus("error");
-        setNewsletterMessage(data.error || "Failed to subscribe. Please try again.");
-      }
-    } catch {
-      setNewsletterStatus("error");
-      setNewsletterMessage("Network error. Please check your connection.");
-    }
-  };
-
   // Common tracking fetch executor
   const executeTrack = useCallback(async (emailVal: string) => {
     if (!emailVal.trim()) return;
@@ -133,17 +76,6 @@ function OrderLookupContent() {
       }
 
       setResult(data);
-
-      if (typeof window !== "undefined" && emailVal) {
-        const key = `blank_seoul_subscribed_${emailVal.trim().toLowerCase()}`;
-        if (data.isSubscribed) {
-          setIsLocallySubscribed(true);
-          writeStoredValue(key, "true");
-        } else {
-          setIsLocallySubscribed(false);
-          writeStoredValue(key, null);
-        }
-      }
     } catch {
       setError("Network error. Please check your connection and try again.");
     } finally {
@@ -328,7 +260,7 @@ function OrderLookupContent() {
                 </div>
 
                 {/* Newsletter CTA — Top Position (Hidden if already subscribed) */}
-                {!result?.isSubscribed && !isLocallySubscribed && (
+                {!result.isSubscribed && (
                   <div className="bg-gradient-to-br from-orange-50/60 to-amber-50/60 rounded-2xl p-6 text-center border border-orange-100/80 shadow-sm my-4">
                     <p className="font-semibold text-gray-800 mb-1" style={{ fontFamily: "var(--font-heading)" }}>
                       Stay Connected with Blank Seoul
@@ -349,42 +281,7 @@ function OrderLookupContent() {
                       </div>
                     </div>
 
-                    {newsletterStatus === "success" ? (
-                      <div className="bg-orange-100/50 border border-orange-200/50 rounded-xl p-4 max-w-sm mx-auto animate-fade-in">
-                        <span className="text-2xl mb-1 block">🎉</span>
-                        <p className="text-orange-800 font-semibold text-sm">{newsletterMessage}</p>
-                      </div>
-                    ) : (
-                      <form onSubmit={handleNewsletterSubmit} className="flex flex-col sm:flex-row gap-2 max-w-sm mx-auto">
-                        <input
-                          type="email"
-                          value={newsletterEmail}
-                          onChange={(e) => setNewsletterEmail(e.target.value)}
-                          placeholder="your@email.com"
-                          required
-                          disabled={newsletterStatus === "loading"}
-                          className="flex-1 px-4 py-2 rounded-xl border border-gray-300 bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all text-base disabled:opacity-50"
-                        />
-                        <button
-                          type="submit"
-                          disabled={newsletterStatus === "loading"}
-                          className="px-5 py-2 rounded-xl font-semibold text-sm transition-all bg-orange-500 hover:bg-orange-600 text-white shadow-sm hover:shadow disabled:opacity-50 flex items-center justify-center min-w-[120px]"
-                          style={{ fontFamily: "var(--font-heading)" }}
-                        >
-                          {newsletterStatus === "loading" ? (
-                            <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            "Get Early Access 🚀"
-                          )}
-                        </button>
-                      </form>
-                    )}
-
-                    {newsletterStatus === "error" && (
-                      <p className="text-red-600 text-[11px] mt-2 font-medium">{newsletterMessage}</p>
-                    )}
-
-                    <EmailConsentNotice align="left" compact className="mt-4 text-gray-400" />
+                    <NewsletterSignup email={email} variant="tracking" />
                   </div>
                 )}
 

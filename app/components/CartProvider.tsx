@@ -5,40 +5,27 @@ import { useBagPrices } from "./useBagPrices";
 import { useMarket } from "./MarketProvider";
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import { useStoredValue, notifyStorageChanged } from "@/lib/hooks/useStoredValue";
-import { parseCart, mergeCartItems, boundedQuantity, sameCartSelection } from "@/lib/cart/items";
-import { CartChangedError } from "@/lib/cart/checkout";
+import { parseCart, boundedQuantity } from "@/lib/cart/items";
+import { BACKUP_STORAGE_KEY, CART_STORAGE_KEY, readBackup } from "@/lib/cart/backup";
+import { cartSubtotalCents } from "@/lib/cart/money";
 import type { CartItem } from "@/lib/shopify/types";
-
-export interface CheckoutBackup {
-  timestamp: string;
-  items: CartItem[];
-}
 
 interface CartContextType {
   pricing: ReturnType<typeof useBagPrices>;
   items: CartItem[];
   itemCount: number;
-  subtotal: number;
+  subtotalCents: number | null;
   actions: ReturnType<typeof useCartActions>;
   addToCart: ReturnType<typeof useCartActions>["addToCart"];
   addBundleToCart: ReturnType<typeof useCartActions>["addBundleToCart"];
   removeFromCart: (variantId: string) => void;
   updateQuantity: (variantId: string, quantity: number) => void;
   clearCart: () => void;
-  checkoutAndBackup: (variantIds: string[]) => void;
-  backupToStorageOnly: (expected: CartItem[]) => void;
-  restoreFromBackup: () => void;
-  dismissBackup: () => void;
-  getCheckoutBackup: () => CheckoutBackup | null;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
-
-const CART_STORAGE_KEY = "blank-seoul-cart";
-const BACKUP_STORAGE_KEY = "blank-seoul-checkout-backup";
-const BACKUP_EXPIRY_MS = 60 * 60 * 1000; // 1 hour
 
 function loadCart(): CartItem[] {
   if (typeof window === "undefined") return [];
@@ -64,22 +51,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const actions = useCartActions(country, loadCart, saveCart, setIsCartOpen, pricing.adopt);
 
-  // Clean expired backups; cart hydration is handled by the external store.
   useEffect(() => {
-    // Auto-clean expired backup
     try {
       const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
-      if (raw) {
-        const backup: CheckoutBackup = JSON.parse(raw);
-        if (!Number.isFinite(Date.parse(backup.timestamp)) || Date.now() - Date.parse(backup.timestamp) > BACKUP_EXPIRY_MS) {
-          localStorage.removeItem(BACKUP_STORAGE_KEY);
-          notifyStorageChanged();
-        }
+      if (raw && !readBackup(raw)) {
+        localStorage.removeItem(BACKUP_STORAGE_KEY);
+        notifyStorageChanged();
       }
-    } catch {
-      localStorage.removeItem(BACKUP_STORAGE_KEY);
-      notifyStorageChanged();
-    }
+    } catch { /* Storage can be disabled. */ }
   }, []);
 
   const removeFromCart = useCallback((variantId: string) => {
@@ -107,110 +86,21 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => setItems([]), [setItems]);
 
-  // Backup checkout items and remove them from cart
-  const checkoutAndBackup = useCallback((variantIds: string[]) => {
-    setItems((prev) => {
-      const backupItems = prev.filter((item) => variantIds.includes(item.variantId));
-      const remaining = prev.filter((item) => !variantIds.includes(item.variantId));
-
-      // Save backup
-      if (typeof window !== "undefined" && backupItems.length > 0) {
-        const backup: CheckoutBackup = {
-          timestamp: new Date().toISOString(),
-          items: backupItems,
-        };
-        localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backup));
-        notifyStorageChanged();
-      }
-
-      return remaining;
-    });
-  }, [setItems]);
-
-  // Restore items from backup to cart
-  const restoreFromBackup = useCallback(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
-      if (!raw) return;
-      const backup: CheckoutBackup = JSON.parse(raw);
-
-      if (!Number.isFinite(Date.parse(backup.timestamp)) || Date.now() - Date.parse(backup.timestamp) > BACKUP_EXPIRY_MS) return;
-      // A saved limit is not a reason to silently discard units on restore.
-      const restored = parseCart(JSON.stringify(backup.items)).map(item => ({ ...item, stockLimit: null }));
-      setItems(prev => mergeCartItems(prev, restored));
-
-      localStorage.removeItem(BACKUP_STORAGE_KEY);
-      notifyStorageChanged();
-    } catch {
-      localStorage.removeItem(BACKUP_STORAGE_KEY);
-      notifyStorageChanged();
-    }
-  }, [setItems]);
-
-  // Dismiss backup without restoring
-  const dismissBackup = useCallback(() => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem(BACKUP_STORAGE_KEY);
-      notifyStorageChanged();
-    }
-  }, []);
-
-  // Get valid (non-expired) checkout backup
-  const getCheckoutBackup = useCallback((): CheckoutBackup | null => {
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
-      if (!raw) return null;
-      const backup: CheckoutBackup = JSON.parse(raw);
-      if (!Number.isFinite(Date.parse(backup.timestamp)) || Date.now() - Date.parse(backup.timestamp) > BACKUP_EXPIRY_MS) {
-        return null;
-      }
-      const validItems = parseCart(JSON.stringify(backup.items));
-      return validItems.length ? { ...backup, items: validItems } : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  // Shopify may finish after another tab edits the bag. Never remove that newer selection.
-  const backupToStorageOnly = useCallback((expected: CartItem[]) => {
-    const currentCart = loadCart();
-    if (!sameCartSelection(currentCart, expected)) {
-      throw new CartChangedError('Your bag changed. Review it before checking out.');
-    }
-    try {
-      const backup: CheckoutBackup = { timestamp: new Date().toISOString(), items: currentCart };
-      localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(backup));
-      saveCart([]);
-    } catch {
-      // Silently fail — redirect will proceed regardless
-    }
-  }, []);
-
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-  const subtotal = items.reduce(
-    (sum, item) => sum + parseFloat(item.price) * item.quantity,
-    0
-  );
+  const subtotalCents = useMemo(() => cartSubtotalCents(items), [items]);
 
   return (
     <CartContext.Provider
       value={{
         items,
         itemCount, pricing,
-        subtotal,
+        subtotalCents,
         actions,
         addToCart: actions.addToCart,
         addBundleToCart: actions.addBundleToCart,
         removeFromCart,
         updateQuantity,
         clearCart,
-        checkoutAndBackup,
-        backupToStorageOnly,
-        restoreFromBackup,
-        dismissBackup,
-        getCheckoutBackup,
         isCartOpen,
         setIsCartOpen,
       }}

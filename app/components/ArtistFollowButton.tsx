@@ -28,33 +28,16 @@ function BellIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
   );
 }
 
-/**
- * 2026 YouTube / Twitter(X) Benchmark Follow Button
- * - Followed state: Clean, calm '✓ Following' pill. Zero negative 'Unfollow' text by default.
- * - On hover: Smoothly flips to '✕ Unfollow' (global standard).
- * - Unfollowed state: High-contrast '[Bell] Follow Studio Drops' capsule.
- */
 export default function ArtistFollowButton({
   artistSlug,
   artistName,
   variant = "hero",
   className = "",
 }: ArtistFollowButtonProps) {
-  const { isFollowed, followArtist, unfollowArtist, loadingSlug } =
-    useArtistFollow();
-
+  const { isFollowed, toggleFollow, isLoading } = useArtistFollow();
   const followed = isFollowed(artistSlug);
-  const isLoading = loadingSlug === artistSlug.toLowerCase();
   const isHero = variant === "hero";
-
-  const handleToggleFollow = async () => {
-    if (isLoading) return;
-    if (followed) {
-      await unfollowArtist(artistSlug, artistName);
-    } else {
-      await followArtist(artistSlug, artistName);
-    }
-  };
+  const handleToggleFollow = () => toggleFollow(artistSlug, artistName);
 
   // Profile cards offer following without implying that email alerts are configured.
   if (variant === "profile") {
@@ -72,13 +55,12 @@ export default function ArtistFollowButton({
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             {followed ? <path d="m5 12 4 4L19 6" /> : <path d="M12 5v14M5 12h14" />}
           </svg>
-          {isLoading ? "Saving…" : followed ? "Following" : "Follow"}
+          {followed ? "Following" : "Follow"}
         </button>
       </div>
     );
   }
 
-  // State 1: Followed State (YouTube / Twitter Benchmark: Clean 'Following' with Hover-Flip to 'Unfollow')
   if (followed) {
     return (
       <div className={`inline-flex items-center ${className}`}>
@@ -121,21 +103,18 @@ export default function ArtistFollowButton({
             </svg>
           </span>
 
-          {/* Idle Text: 'Following' (평상시에는 깔끔하게 'Following'만 노출) */}
           <span className="group-hover:hidden">
-            {isLoading ? "..." : "Following"}
+            Following
           </span>
 
-          {/* Hover Text: 'Unfollow' (마우스 올렸을 때만 직관적으로 취소 텍스트 전환) */}
           <span className="hidden group-hover:inline">
-            {isLoading ? "..." : "Unfollow"}
+            Unfollow
           </span>
         </button>
       </div>
     );
   }
 
-  // State 2: Default Unfollowed State Button (Pure Quiet Luxury Capsule)
   return (
     <div className={`inline-flex items-center ${className}`}>
       <button
@@ -150,7 +129,7 @@ export default function ArtistFollowButton({
         aria-label={`Follow ${artistName} for new releases`}
       >
         <BellIcon className="w-3.5 h-3.5" />
-        <span>{isLoading ? "Joining..." : "Follow Studio Drops"}</span>
+        <span>Follow Studio Drops</span>
       </button>
     </div>
   );

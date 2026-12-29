@@ -119,7 +119,7 @@ function LoginContent() {
             Access Your Blank Seoul Dashboard
           </h1>
           <p className="text-gray-600">
-            View your <span className="font-semibold text-orange-600">coupons</span>, track orders & manage your account
+            Track your orders and manage your account.
           </p>
           <p className="text-sm text-gray-500 mt-3">
             To find an order, sign in with the same email you used at checkout.

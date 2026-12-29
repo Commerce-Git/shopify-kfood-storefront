@@ -6,6 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { checkCatalogPerformance } from './catalog-performance.mjs';
+import { checkOrderReview } from './order-review.mjs';
+import { checkCheckoutIntegrity } from './checkout-integrity.mjs';
+import { checkNewsletter } from './newsletter.mjs';
+import { checkLaunchWaitlist } from './launch-waitlist.mjs';
 import { checkMarketAvailability } from './market-availability.mjs';
 import { checkPurchaseOptions } from './purchase-options.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -14,15 +19,18 @@ const stateFile = path.join(output, 'scenario');
 const callsFile = path.join(output, 'shopify-queries');
 fs.writeFileSync(callsFile, '');
 const setScenario = value => fs.writeFileSync(stateFile, value);
-setScenario('market-error');
+const previewMode = process.argv.includes('--preview');
+const catalogMode = process.argv.includes('--catalog');
+assert.ok(!(previewMode && catalogMode), 'Run --preview and --catalog separately');
+setScenario(catalogMode ? 'catalog' : previewMode ? '' : 'market-error');
 // Start with a cold country list on every run. Only the offline test server uses this cache.
 fs.rmSync(path.join(root, '.next-offline/dev/cache/fetch-cache'), { recursive: true, force: true });
 const log = fs.openSync(path.join(output, 'server.log'), 'w');
 // All upstream reads/writes are mocked; never inherit real credentials for this test server.
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', ...(process.env.PURCHASE_TEST_WEBPACK === '1' ? ['--webpack'] : []), '-p', '3021'], {
   cwd: root, stdio: ['ignore', log, log], env: { ...process.env,
-    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: 'live', PURCHASE_TEST_STATE: stateFile, PURCHASE_TEST_CALLS: callsFile,
-    NEXT_PUBLIC_SITE_URL: 'http://localhost:3021',
+    STOREFRONT_OFFLINE_CHECK: '1', NEXT_PUBLIC_STORE_LAUNCH_STATUS: previewMode ? 'preview' : 'live', PURCHASE_TEST_STATE: stateFile, PURCHASE_TEST_CALLS: callsFile,
+    NEXT_PUBLIC_SITE_URL: 'http://localhost:3021', REVALIDATE_SECRET: 'offline-catalog-test',
     NEXT_PUBLIC_SUPABASE_URL: 'https://zijvqethklunvydtqmak.supabase.co',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-anon-key', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
     NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN: 'blank-seoul-dev.myshopify.com', NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN: 'test-token',
@@ -60,9 +68,11 @@ async function routeFixture(route) {
   const {query,variables}=route.request().postDataJSON();
   if(query.includes('CartCreate')){
    checkoutCalls++;
+   if ('discountCodes' in variables || query.includes('discountCodes')) errors.push('Unexpected discount codes while rewards are paused');
+   if (!/buyerIdentity\s*\{\s*countryCode/.test(query)) errors.push('Missing Shopify buyer country');
    await new Promise(r=>setTimeout(r,350));
    if(checkoutMode==='fail') return route.fulfill({status:503,body:'Unavailable'});
-   const cart={id:'qa-cart',checkoutUrl:'https://checkout.example.com/c/qa',discountCodes:[],lines:{pageInfo:{hasNextPage:false},edges:variables.lines.map(l=>({node:{quantity:checkoutMode==='partial'?1:l.quantity,merchandise:{id:l.merchandiseId,price:{amount:priceFor(l.merchandiseId),currencyCode:'USD'}}}}))}};
+   const cart={buyerIdentity:{countryCode:variables.country},id:'qa-cart',checkoutUrl:'https://checkout.example.com/c/qa',discountCodes:[],lines:{pageInfo:{hasNextPage:false},edges:variables.lines.map(l=>({node:{quantity:checkoutMode==='partial'?1:l.quantity,merchandise:{id:l.merchandiseId,price:{amount:priceFor(l.merchandiseId),currencyCode:'USD'}}}}))}};
    return route.fulfill({json:{data:{cartCreate:{cart,userErrors:[],warnings:checkoutMode==='warning'?[{message:'Requested quantity is no longer available.'}]:[]}}}});
   }
   return route.fulfill({json:graphql(query,variables)});
@@ -84,11 +94,19 @@ async function routeFixture(route) {
    return route.fulfill({json:{country,prices:ids.map(id=>quoteIssue ? {id,issue:quoteIssue} :
      {id,amount:priceFor(id),maxQuantity:variants.find(v=>v.id===id).quantityAvailable})}});
  }
- if(url.includes('/api/cart-companions'))return route.fulfill({json:{success:true,companions:[],artistsToFollow:[]}});
+ if(!catalogMode && url.includes('/api/cart-companions'))return route.fulfill({json:{success:true,companions:[],artistsToFollow:[]}});
  if(url.includes('/api/review'))return route.fulfill({json:{reviews:[]}});
  if(url.includes('/api/views'))return route.fulfill({json:{success:true,views:1}});
- if(url.includes('/api/my-coupons'))return route.fulfill({json:{coupons:[]}});
+ if(url.includes('/api/my-coupons')){
+   errors.push('Unexpected coupon request while rewards are paused');
+   return route.fulfill({json:{coupons:[]}});
+ }
  if(!url.startsWith('http://localhost:3021') && !url.startsWith('data:'))return route.abort();
+ // Chromium adds no-cache when routing is enabled. Next dev treats that
+ // as a hard reload, bypassing the data cache on every navigation.
+ if (catalogMode && url.startsWith('http://localhost:3021/')) {
+   return route.continue({ headers: { ...route.request().headers(), 'cache-control': 'max-age=0' } });
+ }
  return route.continue();
 }
 await context.route('**/*', routeFixture);
@@ -98,7 +116,8 @@ const checks=[];
 async function check(name,fn){await fn();checks.push(name);console.log('PASS',name);}
 const cart=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('blank-seoul-cart')||'[]'));
 async function goto(path){await page.goto('http://localhost:3021'+path);await page.waitForLoadState('networkidle');}
-try{
+
+async function checkLiveStore() {
 await checkMarketAvailability({ check, browser, variants, output, setScenario, routeFixture, errors, checkoutCount: () => checkoutCalls });
 await checkPurchaseOptions({ check, browser, variants, output, setScenario, routeFixture, errors });
 await check('Artist directory keeps empty profiles and paginates works by vendor', async () => {
@@ -112,8 +131,27 @@ await check('Artist directory keeps empty profiles and paginates works by vendor
   await search.fill('Empty Maker');
   await page.getByRole('link', {name:'Empty Maker'}).first().click();
   await page.getByText('No works to show for your shipping destination.').waitFor();
-  await page.getByRole('button', {name:/Follow Empty Maker/}).waitFor();
   await page.getByRole('heading',{name:'Studio Works',exact:true}).waitFor();
+  const follow = page.getByRole('button', { name: /Follow Empty Maker/ });
+  let externalFollows = 0;
+  const recordFollow = route => {
+    externalFollows++;
+    return route.fulfill({ json: { success: true } });
+  };
+  await page.route('**/api/artists/follow', recordFollow);
+  try {
+    await page.evaluate(() => localStorage.setItem('blank_seoul_follow_email', 'old@example.invalid'));
+    await follow.click();
+    await page.getByRole('button', { name: 'Unfollow Empty Maker' }).waitFor();
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await page.evaluate(() => localStorage.getItem('blank_seoul_follow_email')), null);
+    await page.getByRole('button', { name: 'Unfollow Empty Maker' }).click();
+    await follow.waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(externalFollows, 0);
+  } finally {
+    await page.unroute('**/api/artists/follow', recordFollow);
+  }
   await goto('/artists/qa-studio');
   await page.getByRole('heading',{name:'Studio Works (65)',exact:true}).waitFor();
   assert.equal(await page.getByText('Other Studio Item',{exact:true}).count(),0);
@@ -381,6 +419,7 @@ await check('Failed callback explains retry without exposing provider details',a
  await page.getByRole('alert').filter({hasText:'couldn’t complete your sign-in'}).waitFor();
  assert.equal(await page.getByText('private-provider-details',{exact:false}).count(),0);
  await page.getByText('To find an order, sign in with the same email you used at checkout.',{exact:true}).waitFor();
+ assert.doesNotMatch(await page.locator('main').innerText(), /coupon|voucher/i);
 });
 await check('Google initiation failure is visible and email sign-in remains available',async()=>{
  await page.evaluate(()=>{window.restoreAuthDigest=crypto.subtle.digest.bind(crypto.subtle);crypto.subtle.digest=async()=>{throw new Error('Fixture crypto unavailable');};});
@@ -670,7 +709,12 @@ await check('An edit after cart creation starts prevents a stale redirect and pr
   assert.equal(new URL(page.url()).pathname, '/cart');
 });
 await check('Accepted checkout redirects and back navigation restores bag',async()=>{checkoutMode='success';await page.getByRole('button',{name:'Checkout →',exact:true}).click();await page.waitForURL('https://checkout.example.com/c/qa');await page.goBack();await page.getByRole('button',{name:'Restore My Cart'}).click();await page.getByRole('heading',{name:'Your bag',exact:true}).waitFor();assert.equal((await cart()).length,1);});
-await check('Removing last item returns accessible empty state',async()=>{await page.getByRole('button',{name:'Remove item',exact:true}).click();assert.equal((await cart()).length,0);await page.getByRole('heading',{name:'Your Blank Seoul Box is Waiting!'}).waitFor();});
+await check('Removing the last item shows the empty cart and a link to all products', async () => {
+  await page.getByRole('button', { name: 'Remove item', exact: true }).click();
+  assert.equal((await cart()).length, 0);
+  await page.getByRole('heading', { name: 'Your cart is empty' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Shop all products →', exact: true }).getAttribute('href'), '/collections');
+});
 await check('Account details ignore another account cache and recover after an order API failure',async()=>{
  const token=Buffer.from(JSON.stringify(accountSession)).toString('base64url');
  await context.addCookies([{name:'sb-zijvqethklunvydtqmak-auth-token',value:'base64-'+token,domain:'localhost',path:'/'}]);
@@ -683,10 +727,14 @@ await check('Account details ignore another account cache and recover after an o
  ordersMode='success';await page.getByRole('button',{name:'Try again',exact:true}).click();
  await page.getByText('#QA-123',{exact:false}).first().waitFor();
  await page.screenshot({path:path.join(output,'account-390.png'),fullPage:true});
+ assert.doesNotMatch(await page.locator('main').innerText(), /coupon|voucher/i);
  await goto('/account/orders/'+encodeURIComponent(accountOrder.id));
  await page.getByRole('heading',{name:'Order #QA-123'}).waitFor();
  await page.screenshot({path:path.join(output,'order-detail-390.png'),fullPage:true});
 });
+await checkNewsletter({ check, page, goto, accountUser, accountOrder });
+await checkOrderReview({ check, page, goto });
+await checkCheckoutIntegrity({ check, browser, routeFixture, accountSession, variants, errors, output });
 await check('Order list and details distinguish payment, cancellation, and shipping', async () => {
  const original = {...accountOrder};
  const detail = '/account/orders/' + encodeURIComponent(accountOrder.id);
@@ -780,6 +828,7 @@ await check('Account switch discards a delayed previous order response and sign-
   await page.evaluate(({name,session})=>{const channel=new BroadcastChannel(name);channel.postMessage({event:'SIGNED_IN',session});channel.close();},{name:cookieName,session:sessionB});
   await page.getByText('#ONLY-B',{exact:false}).first().waitFor();
   releaseFirst();await page.waitForTimeout(300);
+  assert.equal(requests,2,'one order request for each account, including in development');
   assert.equal(await page.getByText('#STALE-A',{exact:false}).count(),0);
   assert.equal(await page.getByText('#QA-123',{exact:false}).count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem('blank_seoul_storage_owner')),activeAccountUser.id);
@@ -788,6 +837,28 @@ await check('Account switch discards a delayed previous order response and sign-
   assert.equal(await page.getByText('#ONLY-B',{exact:false}).count(),0);
  } finally {releaseFirst();activeAccountUser=accountUser;await context.unroute('**/api/orders',handle);}
 });
-assert.deepEqual(errors,[]);
-fs.writeFileSync(path.join(output, 'results.json'),JSON.stringify({passed:true,checks,errors,checkoutCalls},null,2));
-}catch(error){await page.screenshot({path:path.join(output, 'failure.png'),fullPage:true});fs.writeFileSync(path.join(output, 'results.json'),JSON.stringify({passed:false,checks,errors,error:String(error)},null,2));throw error;}finally{await browser.close();stop();fs.closeSync(log);}
+}
+
+try {
+  if (catalogMode) {
+    await checkCatalogPerformance({ check, page, goto, callsFile, variants, setScenario });
+    assert.equal(checkoutCalls, 0);
+  } else if (previewMode) {
+    await checkLaunchWaitlist({
+      check, page, goto, variants, accountSession, setActiveAccount: user => { activeAccountUser = user; },
+    });
+    assert.equal(checkoutCalls, 0);
+  } else {
+    await checkLiveStore();
+  }
+  assert.deepEqual(errors, []);
+  fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ passed: true, checks, errors, checkoutCalls }, null, 2));
+} catch (error) {
+  await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true });
+  fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ passed: false, checks, errors, error: String(error) }, null, 2));
+  throw error;
+} finally {
+  await browser.close();
+  stop();
+  fs.closeSync(log);
+}

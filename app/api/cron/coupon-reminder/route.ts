@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { adminGraphQL, isMarketingSubscribed } from "@/lib/shopify/admin";
-import { sendCouponReminderEmail, IS_MARKETING_EMAIL_ENABLED } from "@/emails";
-import { COUPON_CONFIG } from "@/lib/coupon-config";
+import { isMarketingSubscribed } from "@/lib/shopify/admin";
+import { isDiscountUsed } from "@/lib/shopify/review-discount";
+import { sendCouponReminderEmail } from "@/emails/senders";
+import { checkMarketingCron } from "../marketing";
+import { COUPONS_ENABLED, COUPON_DISCOUNT_LABEL, COUPON_CONFIG } from "@/lib/coupon-config";
 import { generateUnsubscribeUrl } from "@/lib/unsubscribe";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -15,59 +17,10 @@ export const maxDuration = 60;
  * 2. 활성화 상태 시: 만료 7일 전 미사용 쿠폰에 대해 리마인더 이메일 발송
  */
 
-async function isDiscountUsed(code: string): Promise<boolean> {
-  const query = `
-    query CheckDiscountUsage($code: String!) {
-      codeDiscountNodeByCode(code: $code) {
-        codeDiscount {
-          ... on DiscountCodeBasic {
-            usageLimit
-            asyncUsageCount
-          }
-        }
-      }
-    }
-  `;
-
-  try {
-    const data = await adminGraphQL(query, { code });
-    const discount = data?.data?.codeDiscountNodeByCode?.codeDiscount;
-    if (!discount) return false;
-    return discount.asyncUsageCount > 0;
-  } catch {
-    return false;
-  }
-}
-
 export async function GET(request: Request) {
-  // 1. 보안 인증 (cron-job.org 헤더 및 ?key= 쿼리 파라미터 지원)
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret && process.env.NODE_ENV === "production") {
-    return new Response("Server configuration error: CRON_SECRET is not configured.", { status: 500 });
-  }
-
-  const authHeader = request.headers.get("authorization");
-  const { searchParams } = new URL(request.url);
-  const queryKey = searchParams.get("key");
-  const tokenFromHeader = authHeader ? authHeader.replace(/^Bearer\s+/i, "") : null;
-
-  const isAuthorized =
-    process.env.NODE_ENV !== "production" ||
-    tokenFromHeader === cronSecret ||
-    queryKey === cronSecret;
-
-  if (!isAuthorized) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  // 2. [Zero-Cost Short-Circuit] 마케팅 메일 비활성화 시 DB 및 Shopify 쿼리 전 즉시 안전 탈출
-  if (!IS_MARKETING_EMAIL_ENABLED) {
-    return NextResponse.json({
-      success: true,
-      skipped: true,
-      message: "Marketing email automation is currently suspended. Zero queries consumed.",
-    });
-  }
+  const response = checkMarketingCron(request, "coupon-reminder");
+  if (response) return response;
+  if (!COUPONS_ENABLED) return NextResponse.json({ success: true, skipped: true });
 
   try {
     // 만료 7일 이내 + 리마인더 미발송 쿠폰 조회
@@ -93,11 +46,6 @@ export async function GET(request: Request) {
     }
 
     const results = [];
-
-    const discountLabel =
-      COUPON_CONFIG.discountType === "percentage"
-        ? `${COUPON_CONFIG.discountValue}% OFF`
-        : `$${COUPON_CONFIG.discountValue} OFF`;
 
     for (const review of pendingReminders) {
       try {
@@ -137,7 +85,7 @@ export async function GET(request: Request) {
           to: review.customer_email,
           customerName: review.customer_name.split(" ")[0],
           couponCode: review.coupon_code,
-          discountLabel,
+          discountLabel: COUPON_DISCOUNT_LABEL,
           daysRemaining: daysLeft,
           expiresAt: review.coupon_expires_at,
           unsubscribeUrl,

@@ -4,7 +4,7 @@ import test from "node:test";
 process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN = "unit-test.myshopify.com";
 process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN = "unit-test-token";
 
-import { fetchAllCatalogProducts, getProductByHandle, getPublishedProductHandle, isProductSoldOut } from "../../lib/shopify/api.ts";
+import { fetchAllCatalogProducts, getCartOptions, getProductByHandle, getPublishedProductHandle, isProductSoldOut } from "../../lib/shopify/api.ts";
 import type { ShopifyProduct } from "../../lib/shopify/types.ts";
 import { productSchema } from "../../lib/shopify/productSchema.ts";
 
@@ -245,6 +245,26 @@ test('product options follow every page, including variants after the first 100'
     assert.deepEqual(product?.variants.edges.map(edge => edge.node.id), ['variant-1', 'variant-101']);
     assert.deepEqual(calls, [{ handle: 'many-options' }, { handle: 'many-options', after: 'next' }]);
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test('cart options page through the same destination without downloading product details or prices', async t => {
+  const calls: unknown[] = [];
+  const signal = new AbortController().signal;
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init?: RequestInit) => {
+    const { query, variables } = JSON.parse(String(init?.body));
+    assert.equal(init?.signal, signal);
+    assert.equal(init?.cache, 'no-store');
+    assert.match(query, /@inContext\(country: \$country\)/);
+    assert.doesNotMatch(query, /description|price|images\(/i);
+    calls.push(variables);
+    return Response.json({ data: { product: { variants: {
+      pageInfo: { hasNextPage: !variables.after, endCursor: 'next' },
+      edges: [{ node: { id: variables.after ? 'variant-101' : 'variant-1' } }],
+    } } } });
+  });
+  const options = await getCartOptions('many-options', 'DE', signal);
+  assert.deepEqual(options.map(option => option.id), ['variant-1', 'variant-101']);
+  assert.deepEqual(calls, [{ handle: 'many-options', country: 'DE' }, { handle: 'many-options', country: 'DE', after: 'next' }]);
 });
 
 test('catalog outage does not masquerade as a missing product', async () => {

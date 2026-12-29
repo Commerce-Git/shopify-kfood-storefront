@@ -112,7 +112,7 @@ export default function BuyButton({
           </span>
         ) : isAdded ? (
           <span className="flex items-center justify-center gap-1.5 animate-scale-up">
-            <span>✔</span> {!isStoreLive() ? "Added to Launch Bag!" : "Added to Box!"}
+            <span>✔</span> {!isStoreLive() ? "Added to Launch Bag!" : "Added to Cart!"}
           </span>
         ) : (
           label.startsWith("Add to Cart") && !isStoreLive()

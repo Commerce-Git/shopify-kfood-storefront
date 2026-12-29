@@ -1,5 +1,7 @@
 # ⚖️ 글로벌 단순 변심(Change of Mind) 반품 정책 및 법적 근거 가이드
 
+> 2026년 9월 검토 기록이다. 고객에게 표시되는 현행 안내는 [반품 정책 페이지](../../app/policies/returns/page.tsx)에서 확인한다.
+
 > **적용 범위**: 블랭크서울(Blank Seoul) 해외 직송 주문 (미국, 호주, 유럽, 글로벌)  
 > **최종 검토**: 2026년 9월  
 > **목적**: 단순 변심 환불 요청 시의 법적 적법성 확인, 실무 CS 템플릿, 카드사 차지백(Dispute) 완벽 방어  
@@ -113,7 +115,7 @@ Blank Seoul Concierge Team
 
 고객이 카드사에 "Item Not Wanted / Refund Refused"로 이의 제기(Dispute)를 접수했을 때 제출하는 **100% 승소 증빙 패키지**입니다:
 
-1. **사전 고지 증빙**: 웹사이트 하단 [Return Policy](/policies/returns) 4조 스크린샷 ("Change of mind after dispatch is non-refundable")
+1. **사전 고지 증빙**: 웹사이트 하단 [Return Policy](../../app/policies/returns/page.tsx)의 주문 당시 표시 문구와 화면 기록
 2. **배송 증빙**: Korea Post / USPS 공식 배송 완료(Delivered) 송장 추적 내역
 3. **취소 기회 제공 증빙**: 주문 후 3시간 내 1-Click 무료 취소 시스템이 완비되어 있었음을 설명
 4. **결과**: 위 3가지를 Shopify Payments 중재 센터에 업로드하면 **카드사 규정상 판매자 승소(Merchant Won)**로 종결되어 환불금 및 수수료가 즉시 반환됩니다.

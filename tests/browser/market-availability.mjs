@@ -23,6 +23,8 @@ export async function checkMarketAvailability({ check, browser, variants, output
   const ids = variants.map(v => v.id);
   const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)), bag);
   const visit = async route => {
+    // Disconnect the previous page's Fast Refresh socket before compiling the next route.
+    if (process.env.PURCHASE_TEST_WEBPACK === '1') await page.goto('about:blank');
     const response = await page.goto(origin + route);
     assert.equal(response.status(), 200, route);
   };
@@ -49,10 +51,16 @@ export async function checkMarketAvailability({ check, browser, variants, output
         await visit(route);
         await page.getByRole('heading', { name: message }).waitFor();
         assert.equal(await page.locator('[data-market-variant]').count(), 0);
+        if (route.startsWith('/artists')) {
+          assert.equal(await page.locator('main a[href^="/artists/"]').count(), 0);
+          assert.equal(await page.getByRole('heading', { name: 'QA Studio', exact: true }).count(), 0);
+        }
       }
       const responses = await Promise.all([
+        context.request.get(origin + '/api/market'),
         context.request.post(origin + '/api/market', { data: { country: 'DE' } }),
         context.request.post(origin + prices, { data: { country: 'US', ids } }),
+        context.request.get(origin + '/api/artists/spotlight'),
         context.request.get(origin + '/api/wishlist-products?items=qa-pouch-1'),
         context.request.get(origin + '/api/cart-companions?handles=qa-pouch-1'),
         context.request.get(origin + '/product/by-id/1', { maxRedirects: 0 }),

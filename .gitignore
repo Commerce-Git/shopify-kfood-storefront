@@ -49,4 +49,7 @@ next-env.d.ts
 # Private Docs
 .company-info.md
 /docs/company_details.md
+/docs/business/company_details.md
+/customers_template*.csv
+/scratch/local/
 .shopify_recovery_codes.txt

@@ -1,5 +1,7 @@
 # 🌟 Blank Seoul: 2026 글로벌 리뷰 수집 & 소셜 프루프(Social Proof) 전략 가이드
 
+> 이 문서는 과거 캠페인 제안이다. [현재 리뷰·쿠폰 동작](../../OPERATIONS.md#reviews-and-coupons)과 [메일 발송 상태](../../emails/EMAIL_PIPELINE.md)를 먼저 확인한다. 활성 발송이나 승인된 정책의 근거로 사용하지 않는다.
+
 본 문서는 한국 독립 공방 수공예품을 미국 및 글로벌 시장에 D2C로 판매하는 **Blank Seoul**의 **고객 리뷰 수집(Review Collection), 소셜 프루프 구축, 미국 연방거래위원회(FTC) 규제 준수, 그리고 재구매(AOV) 극대화 전략**을 정리한 공식 전략서입니다.
 
 ---

@@ -1,7 +1,8 @@
-/**
- * 쿠폰 설정 — 할인율, 유효기간 등을 이 파일에서 한 번에 관리합니다.
- * 수정 후 git push 하면 즉시 반영됩니다.
- */
+// Independent of store launch and email delivery. Before enabling, see OPERATIONS.md.
+export const COUPONS_ENABLED = false;
+
+// Review links remain valid even while rewards are paused.
+export const REVIEW_LINK_DAYS = 60;
 
 export const COUPON_CONFIG = {
   /** 할인 유형: 'percentage' (퍼센트 할인) 또는 'fixed_amount' (고정 금액 할인) */
@@ -12,9 +13,6 @@ export const COUPON_CONFIG = {
 
   /** 쿠폰 유효기간: 리뷰 작성일로부터 며칠간 유효한지 */
   validityDays: 30,
-
-  /** 리뷰 토큰 유효기간: 이메일 발송일로부터 며칠간 리뷰를 작성할 수 있는지 */
-  tokenExpiryDays: 60,
 
   /** 만료 리마인더: 쿠폰 만료 며칠 전에 알림 이메일을 보낼지 */
   reminderDaysBeforeExpiry: 7,
@@ -28,6 +26,11 @@ export const COUPON_CONFIG = {
   /** 쿠폰 코드 접두어: 'REVIEW' → REVIEW-K7M2P9 형태로 생성됨 */
   codePrefix: 'REVIEW',
 };
+
+/** Shared display text for the configured review discount. */
+export const COUPON_DISCOUNT_LABEL = COUPON_CONFIG.discountType === "percentage"
+  ? `${COUPON_CONFIG.discountValue}% OFF`
+  : `$${COUPON_CONFIG.discountValue} OFF`;
 
 /** 랜덤 쿠폰 코드 생성 (예: REVIEW-K7M2P9) */
 export function generateCouponCode(): string {

@@ -2,26 +2,38 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
+import { COUPONS_ENABLED } from "@/lib/coupon-config";
 import { useSearchParams } from "next/navigation";
-import { STAR_LABELS } from "@/lib/snack-options";
 
-// ---- Review Form Component ----
+const STAR_LABELS = ["", "Terrible", "Not great", "Okay", "Good", "Amazing!"];
+
+type ReviewReward = { couponCode: string; couponExpiresAt?: string; discountLabel: string };
+
+// A short confirmation replaces a much taller form without navigating to a new route.
+function focusConfirmation(heading: HTMLHeadingElement | null) {
+  if (!heading) return;
+  heading.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function visibleReward(data: Partial<ReviewReward>): ReviewReward | null {
+  return COUPONS_ENABLED && data.couponCode && data.discountLabel
+    ? { couponCode: data.couponCode, couponExpiresAt: data.couponExpiresAt, discountLabel: data.discountLabel }
+    : null;
+}
 
 function ReviewForm() {
   const [step, setStep] = useState(0); // 0 = loading/validating token
   const [rating, setRating] = useState(0);
   const [hoveredStar, setHoveredStar] = useState(0);
   const [body, setBody] = useState("");
-  const [photoUrls] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Token & result states
   const [token, setToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
-  const [couponCode, setCouponCode] = useState<string | null>(null);
-  const [couponExpiresAt, setCouponExpiresAt] = useState<string | null>(null);
-  const [discountLabel, setDiscountLabel] = useState<string>("");
+  const [reward, setReward] = useState<ReviewReward | null>(null);
 
   const searchParams = useSearchParams();
   const totalSteps = 2;
@@ -46,14 +58,11 @@ function ReviewForm() {
     }
 
     // Check if this token was already used (re-visit scenario)
-    fetch(`/api/review?token=${tokenParam}`)
+    fetch(`/api/review?token=${encodeURIComponent(tokenParam)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.status === "submitted" && data.couponCode) {
-          // Already submitted → show coupon immediately
-          setCouponCode(data.couponCode);
-          setCouponExpiresAt(data.couponExpiresAt);
-          setDiscountLabel(data.discountLabel);
+        if (data.status === "submitted") {
+          setReward(visibleReward(data));
           setStep(totalSteps + 1);
         } else if (data.status === "not_found") {
           setTokenError("Review link not found or expired.");
@@ -90,32 +99,18 @@ function ReviewForm() {
         body: JSON.stringify({
           token,
           rating,
-          title: null,
           body: body.trim(),
-          photoUrls,
-          favoriteProducts: [],
-          leastFavoriteProducts: [],
-          wantNext: [],
-          privateComment: null,
         }),
       });
 
       const data = await res.json();
 
-      if (!res.ok) {
-        if (res.status === 409 && data.couponCode) {
-          // Already submitted — show existing coupon
-          setCouponCode(data.couponCode);
-          setStep(totalSteps + 1);
-          return;
-        }
+      if (!res.ok && !(res.status === 409 && data.status === "submitted")) {
         setError(data.error || "Something went wrong.");
         return;
       }
 
-      setCouponCode(data.couponCode);
-      setCouponExpiresAt(data.couponExpiresAt);
-      setDiscountLabel(data.discountLabel);
+      setReward(visibleReward(data));
       setStep(totalSteps + 1); // Thank you screen
     } catch {
       setError("Network error. Please try again.");
@@ -154,10 +149,10 @@ function ReviewForm() {
     );
   }
 
-  // ---- Thank You + Coupon Screen ----
+  // ---- Review confirmation ----
   if (step === totalSteps + 1) {
-    const expiryDate = couponExpiresAt
-      ? new Date(couponExpiresAt).toLocaleDateString("en-US", {
+    const expiryDate = reward?.couponExpiresAt
+      ? new Date(reward.couponExpiresAt).toLocaleDateString("en-US", {
           month: "long",
           day: "numeric",
           year: "numeric",
@@ -168,41 +163,42 @@ function ReviewForm() {
       <div className="flex-1 flex items-center justify-center px-4 py-16">
         <div className="max-w-md w-full text-center">
           <div className="text-6xl mb-6 animate-bounce">🎉</div>
-          <h1 className="text-3xl font-bold mb-3" style={{ fontFamily: "var(--font-heading)" }}>
+          <h1 ref={focusConfirmation} tabIndex={-1} className="text-3xl font-bold mb-3" style={{ fontFamily: "var(--font-heading)" }}>
             Thank You!
           </h1>
           <p className="text-gray-600 mb-8">
-            Your review helps us make every box better.
+            Your review helps other shoppers choose.
             <br />
             We truly appreciate it! 💛
           </p>
 
-          {/* Coupon */}
-          <div className="bg-gradient-to-r from-orange-50 to-red-50 rounded-2xl p-6 mb-6 border border-orange-200">
-            <p className="text-sm text-gray-600 mb-2">
-              Here&apos;s your exclusive{" "}
-              <span className="font-bold">{discountLabel || "15% OFF"}</span>{" "}
-              coupon:
-            </p>
-            <div className="flex items-center justify-center gap-3 mb-3">
-              <code className="text-2xl font-bold tracking-wider text-orange-600 bg-white px-4 py-2 rounded-xl border-2 border-dashed border-orange-300">
-                {couponCode}
-              </code>
-              <button
-                onClick={() =>
-                  navigator.clipboard.writeText(couponCode || "")
-                }
-                className="text-sm text-orange-600 hover:text-orange-700 font-medium bg-white px-3 py-2 rounded-lg border border-orange-200 hover:bg-orange-50 transition-colors"
-              >
-                Copy
-              </button>
-            </div>
-            {expiryDate && (
-              <p className="text-xs text-gray-500">
-                Valid until {expiryDate}
+          {reward && (
+            <div className="bg-gradient-to-r from-orange-50 to-red-50 rounded-2xl p-6 mb-6 border border-orange-200">
+              <p className="text-sm text-gray-600 mb-2">
+                Here&apos;s your exclusive{" "}
+                <span className="font-bold">{reward.discountLabel}</span>{" "}
+                coupon:
               </p>
-            )}
-          </div>
+              <div className="flex items-center justify-center gap-3 mb-3">
+                <code className="text-2xl font-bold tracking-wider text-orange-600 bg-white px-4 py-2 rounded-xl border-2 border-dashed border-orange-300">
+                  {reward.couponCode}
+                </code>
+                <button
+                  onClick={() =>
+                    navigator.clipboard.writeText(reward.couponCode)
+                  }
+                  className="text-sm text-orange-600 hover:text-orange-700 font-medium bg-white px-3 py-2 rounded-lg border border-orange-200 hover:bg-orange-50 transition-colors"
+                >
+                  Copy
+                </button>
+              </div>
+              {expiryDate && (
+                <p className="text-xs text-gray-500">
+                  Valid until {expiryDate}
+                </p>
+              )}
+            </div>
+          )}
 
           <Link
             href="/"
@@ -221,34 +217,35 @@ function ReviewForm() {
       <div className="max-w-lg w-full">
         {/* Header */}
         <div className="text-center mb-8">
-          <div className="text-5xl mb-4">🎫</div>
           <h1 className="text-3xl font-bold mb-2" style={{ fontFamily: "var(--font-heading)" }}>
-            Claim Your 15% OFF Coupon!
+            Review your order
           </h1>
           <p className="text-gray-500">
-            Tell us about your Blank Seoul Box to instantly unlock your next discount.
+            Tell us what you liked and what could be better.
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-8">
+        <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-4 sm:p-8">
           {/* Step 1: Rating */}
           {step === 1 && (
             <div className="text-center">
               <h2 className="text-lg font-bold text-gray-900 mb-6">
-                How was your Blank Seoul Box?
+                How was your order?
               </h2>
               <div className="flex justify-center gap-2 mb-4">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
+                    aria-label={`${star} out of 5 stars`}
+                    aria-pressed={rating === star}
                     onClick={() => {
                       setRating(star);
                       setError(null);
-                      setTimeout(() => setStep(2), 400);
+                      setTimeout(() => setStep(current => current === 1 ? 2 : current), 400);
                     }}
                     onMouseEnter={() => setHoveredStar(star)}
                     onMouseLeave={() => setHoveredStar(0)}
-                    className="text-4xl transition-transform hover:scale-125 active:scale-95 focus:outline-none"
+                    className="min-h-11 min-w-0 flex-1 max-w-12 text-3xl sm:text-4xl transition-transform hover:scale-110 active:scale-95 focus-visible:outline-2"
                   >
                     {star <= (hoveredStar || rating) ? "⭐" : "☆"}
                   </button>
@@ -260,7 +257,7 @@ function ReviewForm() {
             </div>
           )}
 
-          {/* Step 2: Review text + Photo + Submit */}
+          {/* Step 2: Written review */}
           {step === 2 && (
             <div className="space-y-4">
               {/* Show selected rating */}
@@ -279,32 +276,24 @@ function ReviewForm() {
                 Tell others about your experience
               </h2>
               <p className="text-sm text-gray-400 text-center">
-                This will be shown on our product page 🌟
+                Approved reviews may be shown publicly.
               </p>
 
               <textarea
+                aria-label="Your review"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="What did you love about your Blank Seoul Box? Any favorites?"
+                placeholder="What did you like? What could be better?"
                 maxLength={2000}
                 rows={4}
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all text-gray-900 resize-none"
               />
-
-              {/* Photo upload placeholder */}
-              <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
-                <p className="text-gray-400 text-sm">
-                  📷 Photo upload coming soon!
-                  <br />
-                  <span className="text-xs">(Optional)</span>
-                </p>
-              </div>
             </div>
           )}
 
           {/* Error */}
           {error && (
-            <div className="mt-4 bg-red-50 text-red-600 text-sm px-4 py-3 rounded-xl">
+            <div role="alert" className="mt-4 bg-red-50 text-red-600 text-sm px-4 py-3 rounded-xl">
               {error}
             </div>
           )}
@@ -314,6 +303,7 @@ function ReviewForm() {
             {step > 1 ? (
               <button
                 onClick={() => setStep(step - 1)}
+                disabled={submitting}
                 className="text-sm text-gray-500 hover:text-gray-700 font-medium px-4 py-2"
               >
                 ← Back
@@ -334,7 +324,7 @@ function ReviewForm() {
                     Submitting...
                   </span>
                 ) : (
-                  "Yes, Give Me My Coupon! 🎁"
+                  "Submit review"
                 )}
               </button>
             )}

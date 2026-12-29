@@ -1,4 +1,5 @@
 import type { CartItem, ShopifyProductVariant } from '../shopify/types.ts';
+import { usdCents } from './money.ts';
 
 export function stockLimitForVariant(variant: Pick<ShopifyProductVariant, 'availableForSale' | 'quantityAvailable' | 'currentlyNotInStock'>): number | null {
   if (!variant.availableForSale) return 0;
@@ -42,9 +43,13 @@ export function mergeCartItems(current: CartItem[], incoming: CartItem[]): CartI
 }
 
 export function sameCartSelection(current: CartItem[], expected: CartItem[]) {
-  return current.length === expected.length && current.every((item, index) =>
-    item.variantId === expected[index].variantId && item.quantity === expected[index].quantity &&
-    Number(item.price) === Number(expected[index].price));
+  return current.length === expected.length && current.every((item, index) => {
+    const other = expected[index];
+    if (item.variantId !== other.variantId || item.quantity !== other.quantity) return false;
+    if (item.price === other.price) return true;
+    const cents = usdCents(item.price);
+    return cents !== null && cents === usdCents(other.price);
+  });
 }
 
 export function matchingVariant(variants: ShopifyProductVariant[], options: Record<string, string>) {

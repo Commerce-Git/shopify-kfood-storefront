@@ -59,7 +59,7 @@ function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid'
     '@/lib/shopify/order-utils': { splitOrderIntoVendorPackages: () => [] },
     '@/lib/shopify/storefront': { storefrontFetch: () => { throw Error('No variants in fixture'); } },
     '@/lib/orders/cancellationWindows': { getCancellationWindows: async () => new Map([['gid://shopify/Order/1', { cancel_until: new Date(Date.now() + 3600000).toISOString(), cancel_pending: false }]]) },
-    '@/lib/coupon-config': { COUPON_CONFIG: { codePrefix: 'REVIEW-' }, generateCouponCode: () => { calls.push('coupon'); return 'fixture'; } },
+    '@/lib/coupon-config': { COUPONS_ENABLED: false, COUPON_CONFIG: { codePrefix: 'REVIEW-' }, generateCouponCode: () => { calls.push('coupon'); return 'fixture'; } },
     '@/lib/unsubscribe': { generateUnsubscribeUrl: () => 'https://front.invalid/unsubscribe' },
     '@/emails': {
       sendOrderCancellationEmail: async () => { calls.push('email'); },
@@ -204,7 +204,7 @@ test('every outcome is written exactly once, scoped to the original pending clai
     assert.deepEqual(patches.map(p => p.status), [expected]);
     assert.deepEqual(matches, [['id', 'request-a'], ['status', 'pending']]);
     assert.deepEqual(calls, ['ownership-read', 'insert', 'cancel-refund', 'save',
-      ...(code === 200 ? ['discount-read', 'email'] : [])]);
+      ...(code === 200 ? ['email'] : [])]);
     if (code === 202) assert.equal(body.status, expected);
     assert.doesNotMatch(JSON.stringify(body), /private detail|debug/);
   }

@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { useAuth } from "./AuthProvider";
 import { useLaunchWaitlist } from "@/lib/hooks/useLaunchWaitlist";
 import EmailConsentNotice from "@/app/components/EmailConsentNotice";
 
@@ -9,42 +10,56 @@ export interface PrelaunchWaitlistCardProps {
   items?: Array<{ title: string; variantTitle?: string; price: string }>;
   layout?: "drawer" | "summary";
   idPrefix?: string;
-  onSuccess?: (email: string) => void;
+  onRegistrationChange?: (registered: boolean) => void;
   onActionClick?: () => void;
   className?: string;
 }
 
-export default function PrelaunchWaitlistCard({
+export default function PrelaunchWaitlistCard(props: PrelaunchWaitlistCardProps) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return null;
+  return (
+    <WaitlistForm
+      key={user?.id ?? "guest"}
+      {...props}
+      owner={user?.id ?? null}
+      accountEmail={user?.email?.trim().toLowerCase() ?? ""}
+    />
+  );
+}
+
+function WaitlistForm({
+  owner,
+  accountEmail,
   items = [],
   layout = "drawer",
   idPrefix = "waitlist",
-  onSuccess,
+  onRegistrationChange,
   onActionClick,
   className = "",
-}: PrelaunchWaitlistCardProps) {
+}: PrelaunchWaitlistCardProps & { owner: string | null; accountEmail: string }) {
   const {
     email: waitlistEmail,
     setEmail: setWaitlistEmail,
-    isRegistered: waitlistRegistered,
     registeredEmail: waitlistRegisteredEmail,
     isLoading: waitlistLoading,
-    isSuccess: waitlistSuccess,
     error: waitlistError,
     submitWaitlist,
     editEmail: handleEditEmail,
-  } = useLaunchWaitlist();
+  } = useLaunchWaitlist(owner, accountEmail);
 
   const cardId = `${idPrefix}-card`;
   const inputId = `${idPrefix}-email-input`;
   const isSummary = layout === "summary";
-  const isSubscribedState = waitlistRegistered || waitlistSuccess;
+  const isSubscribedState = Boolean(waitlistRegisteredEmail);
 
-  const handleFormSubmit = async (e: React.FormEvent) => {
+  React.useEffect(() => {
+    onRegistrationChange?.(isSubscribedState);
+  }, [isSubscribedState, onRegistrationChange]);
+
+  const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await submitWaitlist(items);
-    if (res.success && onSuccess) {
-      onSuccess(waitlistEmail || "");
-    }
+    void submitWaitlist(items);
   };
 
   return (
@@ -66,7 +81,7 @@ export default function PrelaunchWaitlistCard({
             isSubscribedState ? "text-emerald-700" : "text-[#C25E38]"
           }`}
         >
-          {isSubscribedState ? "Pre-Launch · Box Reserved" : "Pre-Launch · Opening Soon"}
+          {isSubscribedState ? "Pre-Launch · On the list" : "Pre-Launch · Opening Soon"}
         </span>
       </div>
 
@@ -78,7 +93,7 @@ export default function PrelaunchWaitlistCard({
           } font-bold text-[#18181B] leading-snug`}
           style={{ fontFamily: isSummary ? "var(--font-heading)" : undefined }}
         >
-          {isSubscribedState ? "Opening Soon — Your Box is Reserved." : "We're Opening Soon."}
+          {isSubscribedState ? "You're on the waitlist." : "We're Opening Soon."}
         </h3>
         <p
           className={`${
@@ -86,8 +101,8 @@ export default function PrelaunchWaitlistCard({
           } text-[#71717A] leading-relaxed`}
         >
           {isSubscribedState
-            ? "We'll email you an instant VIP order link the moment we officially launch."
-            : "Leave your email to receive an instant VIP order link the moment we officially launch."}
+            ? "You’ve signed up for an email when the shop opens."
+            : "Sign up to hear when the shop opens."}
         </p>
       </div>
 
@@ -101,12 +116,12 @@ export default function PrelaunchWaitlistCard({
               isSummary ? "py-3.5 text-xs sm:text-sm" : "py-2.5 text-xs"
             } rounded-full font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs hover:scale-[1.01] transition-transform text-center`}
           >
-            <span>Continue Exploring Curations</span>
+            <span>Continue shopping</span>
             <span aria-hidden="true">→</span>
           </Link>
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#71717A]">
             <span className="truncate max-w-[200px]">
-              Launch alert active for {waitlistRegisteredEmail || waitlistEmail}
+              Launch alert active for {waitlistRegisteredEmail}
             </span>
             <span>&middot;</span>
             <button
@@ -125,6 +140,7 @@ export default function PrelaunchWaitlistCard({
               <input
                 id={inputId}
                 type="email"
+                autoComplete="email"
                 value={waitlistEmail}
                 onChange={(e) => setWaitlistEmail(e.target.value)}
                 placeholder="your@email.com"
@@ -146,11 +162,10 @@ export default function PrelaunchWaitlistCard({
               </button>
             </div>
             {waitlistError && (
-              <p className="text-[11px] text-red-500 font-medium">{waitlistError}</p>
+              <p role="alert" className="text-[11px] text-red-500 font-medium">{waitlistError}</p>
             )}
           </form>
 
-          {/* 4. CAN-SPAM / CCPA / GDPR Standardized Notice */}
           <EmailConsentNotice compact align="center" className="pt-0.5" />
         </>
       )}

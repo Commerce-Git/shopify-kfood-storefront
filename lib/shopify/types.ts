@@ -6,11 +6,13 @@ export interface ShopifyCollection {
   title: string;
   description: string;
   image?: ShopifyImage | null;
-  products?: {
-    pageInfo?: { hasNextPage: boolean; endCursor: string | null };
-    edges: {
-      node: ShopifyProduct;
-    }[];
+}
+
+export interface CollectionListing {
+  title: string;
+  products: {
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    edges: { node: ProductCardData }[];
   };
 }
 
@@ -42,6 +44,8 @@ export interface ShopifyProductVariant {
   }[];
 }
 
+export type ProductVariantOption = Pick<ShopifyProductVariant, 'id' | 'title' | 'availableForSale' | 'image'>;
+
 export interface ShopifyProduct {
   id: string;
   handle: string;
@@ -70,24 +74,17 @@ export interface ShopifyProduct {
   };
 }
 
-export type ProductCardData = Pick<ShopifyProduct, 'id' | 'handle' | 'title' | 'availableForSale' | 'images' | 'priceRange'>;
+export type ProductCardData = Pick<ShopifyProduct, 'id' | 'handle' | 'title' | 'availableForSale' | 'images'> & {
+  priceRange: { minVariantPrice: ShopifyPrice; maxVariantPrice?: ShopifyPrice };
+};
 
-export interface ShopifyCheckout {
-  id: string;
-  webUrl: string;
-  lineItems: {
+export type ShelfProduct = Pick<ShopifyProduct, 'id' | 'handle' | 'title' | 'vendor' | 'productType' | 'tags' | 'availableForSale' | 'images'> & {
+  variants: {
     edges: {
-      node: {
-        title: string;
-        quantity: number;
-        variant: ShopifyProductVariant;
-      };
+      node: Pick<ShopifyProductVariant, 'id' | 'title' | 'availableForSale' | 'price'>;
     }[];
   };
-  subtotalPrice: ShopifyPrice;
-  totalPrice: ShopifyPrice;
-  totalTax: ShopifyPrice;
-}
+};
 
 export interface CartItem {
   variantId: string;

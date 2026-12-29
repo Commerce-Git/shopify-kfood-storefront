@@ -11,7 +11,7 @@ export default function PrivacyPolicyPage() {
   return (
     <>
       <h1 className="heading-md text-dark mb-4">Privacy Policy</h1>
-      <p className="text-sm text-text-muted mb-6">Last updated: November 6, 2026</p>
+      <p className="text-sm text-text-muted mb-6">Last updated: December 29, 2026</p>
 
       {/* 2026 Modern Fast Facts Summary Grid */}
       <div className="bg-[#FAF9F6] border border-[#E8DFC8] rounded-2xl p-5 sm:p-6 mb-8 shadow-2xs not-prose">
@@ -264,33 +264,6 @@ export default function PrivacyPolicyPage() {
           rel="noopener noreferrer"
         >
           Shopify Privacy Portal
-        </a>
-        .
-      </p>
-
-      <h2>Live Chat Support (Crisp)</h2>
-      <p>
-        To provide real-time customer support and improve communication, we use{" "}
-        <a
-          href="https://crisp.chat/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline hover:text-gray-600 transition-colors"
-        >
-          Crisp
-        </a>
-        , a live chat platform provided by Crisp IM SAS (France). If you interact
-        with the chat widget, we may collect your name, email address, IP address,
-        device information, and the contents of your messages. This data is
-        processed on servers located within the European Union (Germany and The
-        Netherlands) and is handled in accordance with the{" "}
-        <a
-          href="https://crisp.chat/en/privacy/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline hover:text-gray-600 transition-colors"
-        >
-          Crisp Privacy Policy
         </a>
         .
       </p>

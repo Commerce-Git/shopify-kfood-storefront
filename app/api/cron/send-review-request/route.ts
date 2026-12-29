@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { adminGraphQL } from "@/lib/shopify/admin";
-import { sendReviewRequestEmail, IS_MARKETING_EMAIL_ENABLED } from "@/emails";
-import { COUPON_CONFIG } from "@/lib/coupon-config";
+import { sendReviewRequestEmail } from "@/emails/senders";
+import { checkMarketingCron } from "../marketing";
+import { REVIEW_LINK_DAYS } from "@/lib/coupon-config";
 import { generateUnsubscribeUrl } from "@/lib/unsubscribe";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -18,34 +19,8 @@ export const maxDuration = 60;
 // ---- Cron Job 핸들러 ----
 
 export async function GET(request: Request) {
-  // 1. 보안 인증 (cron-job.org 헤더 및 ?key= 쿼리 파라미터 지원)
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret && process.env.NODE_ENV === "production") {
-    return new Response("Server configuration error: CRON_SECRET is not configured.", { status: 500 });
-  }
-
-  const authHeader = request.headers.get("authorization");
-  const { searchParams } = new URL(request.url);
-  const queryKey = searchParams.get("key");
-  const tokenFromHeader = authHeader ? authHeader.replace(/^Bearer\s+/i, "") : null;
-
-  const isAuthorized =
-    process.env.NODE_ENV !== "production" ||
-    tokenFromHeader === cronSecret ||
-    queryKey === cronSecret;
-
-  if (!isAuthorized) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  // 2. [Zero-Cost Short-Circuit] 마케팅 메일 비활성화 시 Shopify API 쿼리 전 즉시 안전 탈출
-  if (!IS_MARKETING_EMAIL_ENABLED) {
-    return NextResponse.json({
-      success: true,
-      skipped: true,
-      message: "Marketing email automation is currently suspended. Zero Shopify queries consumed.",
-    });
-  }
+  const response = checkMarketingCron(request, "send-review-request");
+  if (response) return response;
 
   try {
     // 1. 배송 완료 + review_requested 태그 없는 주문 조회
@@ -125,7 +100,7 @@ export async function GET(request: Request) {
         const reviewToken = crypto.randomUUID();
         const tokenExpiresAt = new Date();
         tokenExpiresAt.setDate(
-          tokenExpiresAt.getDate() + COUPON_CONFIG.tokenExpiryDays
+          tokenExpiresAt.getDate() + REVIEW_LINK_DAYS
         );
 
         // 고객 표시 이름 생성 (예: "Sarah M.")

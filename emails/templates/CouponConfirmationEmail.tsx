@@ -1,3 +1,5 @@
+import { COUPON_DISCOUNT_LABEL } from "../../lib/coupon-config";
+import { siteOrigin } from "../../lib/config/site";
 import * as React from "react";
 import {
   Body,
@@ -12,7 +14,7 @@ import {
   Section,
   Text,
   Tailwind,
-} from "@react-email/components";
+} from "react-email";
 import { DevInspectorRibbon } from "./components/DevInspectorRibbon";
 import { SellerIdentity } from "./components/SellerIdentity";
 
@@ -27,16 +29,13 @@ export interface CouponConfirmationEmailProps {
 
 export const CouponConfirmationEmail = ({
   customerName = "Valued Customer",
-  couponCode = "BLANK-10OFF-SAMPLE",
-  discountLabel = "10% OFF",
+  couponCode = "REVIEW-SAMPLE",
+  discountLabel = COUPON_DISCOUNT_LABEL,
   expiresAt = new Date(Date.now() + 30 * 86400000).toISOString(),
   reviewToken = "sample-token",
-  unsubscribeUrl = "https://blank-seoul-storefront.vercel.app",
+  unsubscribeUrl = `${siteOrigin}/unsubscribe?token=sample`,
 }: CouponConfirmationEmailProps) => {
-  const siteUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    "https://blank-seoul-storefront.vercel.app";
-  const reviewUrl = `${siteUrl}/review?token=${reviewToken}`;
+  const reviewUrl = `${siteOrigin}/review?token=${encodeURIComponent(reviewToken)}`;
   const expiryDate = new Date(expiresAt).toLocaleDateString("en-US", {
     month: "long",
     day: "numeric",
@@ -63,9 +62,7 @@ export const CouponConfirmationEmail = ({
               Hi {customerName},
             </Text>
             <Text className="text-black text-[14px] leading-[24px]">
-              Thank you for sharing your Blank Seoul Box experience! Your honest
-              review helps us make every box better. As promised, here&apos;s
-              your exclusive discount:
+              Thank you for reviewing your order. Use this code at checkout on your next purchase.
             </Text>
 
             {/* Coupon Code */}
@@ -84,9 +81,9 @@ export const CouponConfirmationEmail = ({
             <Section className="text-center mt-[32px] mb-[16px]">
               <Button
                 className="bg-[#f97316] rounded-md text-white text-[14px] font-semibold no-underline text-center px-6 py-3"
-                href={siteUrl}
+                href={siteOrigin}
               >
-                Yes, I Want More Korean Crafts (Claim My {discountLabel}) →
+                Shop Blank Seoul →
               </Button>
             </Section>
 
@@ -101,7 +98,7 @@ export const CouponConfirmationEmail = ({
             <Hr className="border border-solid border-[#eaeaea] my-[26px] mx-0 w-full" />
             <Text className="text-[#666666] text-[12px] leading-[24px] text-center mb-0">
               This email was intended for {customerName}. If you didn&apos;t
-              order a Blank Seoul Box, please ignore this email.
+              place an order with Blank Seoul, please ignore this email.
             </Text>
             <Text className="text-[#999999] text-[10px] leading-[20px] text-center mt-4">
               <SellerIdentity />
@@ -120,11 +117,11 @@ export const CouponConfirmationEmail = ({
 
 CouponConfirmationEmail.PreviewProps = {
   customerName: "Alex Morgan",
-  couponCode: "BLANK-10OFF-ABC123",
-  discountLabel: "10% OFF",
+  couponCode: "REVIEW-ABC123",
+  discountLabel: COUPON_DISCOUNT_LABEL,
   expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
   reviewToken: "sample-token-uuid",
-  unsubscribeUrl: "https://blank-seoul-storefront.vercel.app/unsubscribe?token=sample",
+  unsubscribeUrl: `${siteOrigin}/unsubscribe?token=sample`,
 } satisfies CouponConfirmationEmailProps;
 
 export default CouponConfirmationEmail;

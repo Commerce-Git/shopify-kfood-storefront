@@ -1,19 +1,19 @@
 "use client";
 
 import React from "react";
+import { formatUsd } from "@/lib/cart/money";
 import { BagPriceStatus } from "../../components/BagPriceStatus";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCancellationHours } from "@/lib/orders/useCancellationHours";
 import { isStoreLive } from "@/lib/constants";
-import { useLaunchWaitlist } from "@/lib/hooks/useLaunchWaitlist";
 import PrelaunchWaitlistCard from "@/app/components/PrelaunchWaitlistCard";
 import { CHECKOUT_COST_NOTICE } from "@/lib/config/customer-service";
 
 interface CartOrderSummaryProps {
-  subtotal: number;
-  discountAmount: number;
-  finalTotal: number;
+  subtotalCents: number | null;
+  discountCents: number;
+  checkoutProblem: string | null;
   discountLabel?: string;
   loading: boolean;
   blocked: boolean;
@@ -23,21 +23,20 @@ interface CartOrderSummaryProps {
 }
 
 export default function CartOrderSummary({
-  subtotal,
-  discountAmount,
-  finalTotal,
+  subtotalCents,
+  discountCents,
+  checkoutProblem,
   discountLabel,
   loading, blocked,
-  error,
+  error: checkoutError,
   items,
   onCheckout,
 }: CartOrderSummaryProps) {
   const hours = useCancellationHours(isStoreLive());
-  const displayedTotal = blocked ? '—' : '$' + finalTotal.toFixed(2);
+  const error = checkoutProblem || checkoutError;
+  const displayedTotal = blocked || subtotalCents === null ? '—' : formatUsd(subtotalCents - discountCents);
   const router = useRouter();
-  const { isRegistered: waitlistRegistered, isSuccess: waitlistSuccess } =
-    useLaunchWaitlist(!isStoreLive());
-  const isSubscribedState = waitlistRegistered || waitlistSuccess;
+  const [isSubscribedState, setSubscribed] = React.useState(false);
 
   const handleMobileWaitlistClick = () => {
     if (isSubscribedState) {
@@ -70,7 +69,7 @@ export default function CartOrderSummary({
             <div className="flex justify-between">
               <span>Subtotal</span>
               <span className="font-bold text-[#18181B]">
-                {blocked ? '—' : '$' + subtotal.toFixed(2)}
+                {blocked ? '—' : formatUsd(subtotalCents)}
               </span>
             </div>
 
@@ -81,7 +80,7 @@ export default function CartOrderSummary({
               </span>
             </div>
 
-            {!blocked && discountAmount > 0 && (
+            {!blocked && discountCents > 0 && (
               <div className="flex justify-between text-[#2E7D32]">
                 <span className="font-medium inline-flex items-center gap-1.5">
                   <svg className="w-3.5 h-3.5 text-[#2E7D32]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -90,7 +89,7 @@ export default function CartOrderSummary({
                   </svg>
                   {discountLabel || "Special"} Discount
                 </span>
-                <span className="font-bold">-${discountAmount.toFixed(2)}</span>
+                <span className="font-bold">-{formatUsd(discountCents)}</span>
               </div>
             )}
           </div>
@@ -109,9 +108,9 @@ export default function CartOrderSummary({
               </p>
             </div>
             <div className="text-right">
-              {!blocked && discountAmount > 0 && (
+              {!blocked && discountCents > 0 && (
                 <span className="text-xs text-[#71717A] line-through mr-2">
-                  ${subtotal.toFixed(2)}
+                  {formatUsd(subtotalCents)}
                 </span>
               )}
               <span
@@ -125,7 +124,12 @@ export default function CartOrderSummary({
 
           {/* Pre-launch Inline Email Capture (Collector Circle Style) OR Live Checkout */}
           {!isStoreLive() ? (
-            <PrelaunchWaitlistCard items={items} layout="summary" idPrefix="summary-waitlist" />
+            <PrelaunchWaitlistCard
+              items={items}
+              layout="summary"
+              idPrefix="summary-waitlist"
+              onRegistrationChange={setSubscribed}
+            />
           ) : (
             <>
               {hours ? <div className="p-3.5 rounded-xl bg-[#FDF9F3] border border-[#E8DFC8] flex items-start gap-2.5 text-xs shadow-2xs">
@@ -146,7 +150,7 @@ export default function CartOrderSummary({
               <button
                 type="button"
                 onClick={onCheckout}
-                disabled={loading || blocked}
+                disabled={loading || blocked || !!checkoutProblem}
                 className={`btn-primary max-lg:hidden! disabled:opacity-60 disabled:cursor-not-allowed w-full text-sm sm:text-base font-bold py-4 shadow-md transition-all cursor-pointer ${
                   loading
                     ? "opacity-70 cursor-wait"
@@ -248,7 +252,7 @@ export default function CartOrderSummary({
       {/* Mobile Fixed Floating Checkout Bottom Bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-[#E8DFC8] px-4 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:px-4 lg:hidden z-40 shadow-xl">
         {isStoreLive() && blocked && <div className="mb-2 text-sm"><BagPriceStatus /></div>}
-        {error && !blocked && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
+        {error && (!blocked || checkoutProblem) && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
         <div className="max-w-md mx-auto flex items-center justify-between gap-3">
           <div className="shrink-0 pl-1">
             <p className="text-[10px] text-[#71717A] uppercase font-bold tracking-wider">
@@ -273,7 +277,7 @@ export default function CartOrderSummary({
             <button
               type="button"
               onClick={onCheckout}
-              disabled={loading || blocked}
+              disabled={loading || blocked || !!checkoutProblem}
               className={`btn-primary disabled:opacity-60 disabled:cursor-not-allowed flex-1 py-3 px-4 text-sm font-bold shadow-md cursor-pointer active:scale-[0.98] transition-all ${
                 loading ? "opacity-70 cursor-wait" : ""
               }`}

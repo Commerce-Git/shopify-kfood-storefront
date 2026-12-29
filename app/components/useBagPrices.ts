@@ -5,9 +5,10 @@ import { usePathname } from 'next/navigation';
 import { BagDestinationError, fetchBagPrices, canBuy, type BagQuote } from '@/lib/cart/market-prices';
 import type { CartItem } from '@/lib/shopify/types';
 import { sameCartSelection } from '@/lib/cart/items';
+import { formatUsd, usdCents } from '@/lib/cart/money';
 
 const priceUpdate = (from: string, to: string) =>
-  'Price updated from $' + Number(from).toFixed(2) + ' to $' + Number(to).toFixed(2) + '.';
+  'Price updated from ' + formatUsd(usdCents(from)) + ' to ' + formatUsd(usdCents(to)) + '.';
 
 export function useBagPrices(country: string, items: CartItem[], drawerOpen: boolean, load: () => CartItem[], save: (items: CartItem[]) => void) {
   const pathname = usePathname();
@@ -60,7 +61,7 @@ export function useBagPrices(country: string, items: CartItem[], drawerOpen: boo
       const updated = current.map((item, index) => {
         const quote = quotes[index];
         const stockLimit = quote.maxQuantity ?? item.stockLimit;
-        if (quote.issue || !quote.amount || Number(item.price) === Number(quote.amount)) {
+        if (quote.issue || !quote.amount || usdCents(item.price) === usdCents(quote.amount)) {
           return stockLimit === item.stockLimit ? item : { ...item, stockLimit };
         }
         notices[item.variantId] = priceUpdate(item.price, quote.amount);
@@ -99,14 +100,17 @@ export function useBagPrices(country: string, items: CartItem[], drawerOpen: boo
     window.addEventListener('focus', resume);
     return () => { window.removeEventListener('pageshow', onPageShow); window.removeEventListener('focus', resume); };
   }, [visible]);
-  const checking = !!key && result.key !== key;
+  // A focus refresh can change the key while cartCreate is in flight. A late
+  // destination rejection still applies to the whole market, including that refresh.
+  const reload = !!key && !!result.reload && result.key?.country === key.country;
+  const checking = !!key && !reload && result.key !== key;
   const issues: Record<string, string> = {};
   const corrections: Record<string, number> = {};
   const priced = new Set<string>();
   if (key && !checking && !result.error) {
     for (const [i, item] of items.entries()) {
       const quote = result.quotes[i];
-      if (quote?.id === item.variantId && !quote.issue && Number(quote.amount) === Number(item.price)) {
+      if (quote?.id === item.variantId && !quote.issue && quote.amount && usdCents(quote.amount) === usdCents(item.price)) {
         priced.add(item.variantId);
       }
       if (quote?.issue || quote?.id !== item.variantId || quote.maxQuantity == null) {
@@ -120,7 +124,11 @@ export function useBagPrices(country: string, items: CartItem[], drawerOpen: boo
     }
   }
   return { checking, issues, corrections, changes, priced, confirm, adopt, error: key && !checking ? result.error : '',
-    reload: !!key && !checking && result.reload,
+    reload,
     ready: !!key && !checking && !result.error && !Object.keys(issues).length,
+    rejectDestination: (error: BagDestinationError) => {
+      requests.current.latest++;
+      setResult({ key, quotes: [], error: error.message, reload: true });
+    },
     retry: () => refresh(v => v + 1) };
 }

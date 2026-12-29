@@ -1,3 +1,4 @@
+import { siteOrigin } from "../../lib/config/site";
 import * as React from "react";
 import {
   Body,
@@ -11,7 +12,7 @@ import {
   Section,
   Text,
   Tailwind,
-} from "@react-email/components";
+} from "react-email";
 import { DevInspectorRibbon } from "./components/DevInspectorRibbon";
 import { SellerIdentity } from "./components/SellerIdentity";
 import { BUSINESS } from "../../lib/config/business";
@@ -27,7 +28,7 @@ export const OrderCancellationEmail = ({
   customerName = "Valued Customer",
   orderNumber = "BS-1024",
   refundAmount = "89.00",
-  unsubscribeUrl = "https://blank-seoul-storefront.vercel.app/unsubscribe?token=sample",
+  unsubscribeUrl = `${siteOrigin}/unsubscribe?token=sample`,
 }: OrderCancellationEmailProps) => {
   const previewText = `Your Blank Seoul order ${orderNumber} has been cancelled.`;
 
@@ -80,7 +81,7 @@ OrderCancellationEmail.PreviewProps = {
   customerName: "Alex Morgan",
   orderNumber: "BS-1024",
   refundAmount: "89.00",
-  unsubscribeUrl: "https://blank-seoul-storefront.vercel.app/unsubscribe?token=sample",
+  unsubscribeUrl: `${siteOrigin}/unsubscribe?token=sample`,
 } satisfies OrderCancellationEmailProps;
 
 export default OrderCancellationEmail;

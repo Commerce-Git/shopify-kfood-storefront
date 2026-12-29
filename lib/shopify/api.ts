@@ -1,6 +1,6 @@
 import { storefrontFetch } from "./storefront.ts";
-import { GET_SAVED_PRODUCTS, GET_ALL_PRODUCTS, GET_PRODUCT_BY_HANDLE, GET_BASE_PRODUCT_BY_HANDLE, GET_COLLECTION_BY_HANDLE, GET_ALL_COLLECTIONS, SEARCH_PRODUCTS } from "./queries.ts";
-import type { ProductCardData, ShopifyProduct, ShopifyCollection } from "./types.ts";
+import { GET_SAVED_PRODUCTS, GET_ALL_PRODUCTS, GET_SHELF_PRODUCTS, GET_PRODUCT_BY_HANDLE, GET_BASE_PRODUCT_BY_HANDLE, GET_CART_OPTIONS, GET_COLLECTION_BY_HANDLE, GET_ALL_COLLECTIONS, SEARCH_PRODUCTS } from "./queries.ts";
+import type { CollectionListing, ShelfProduct, ProductCardData, ProductVariantOption, ShopifyProduct, ShopifyCollection } from "./types.ts";
 
 // ---- API Response Shapes ----
 
@@ -17,12 +17,15 @@ interface ProductsResponse<T = ShopifyProduct> {
   };
 }
 
-interface ProductByHandleResponse {
-  product: ShopifyProduct | null;
-}
+type ProductOptions = {
+  variants: {
+    pageInfo?: ShopifyProduct['variants']['pageInfo'];
+    edges: { node: ProductVariantOption }[];
+  };
+};
 
 interface CollectionByHandleResponse {
-  collection: ShopifyCollection | null;
+  collection: CollectionListing | null;
 }
 
 interface CollectionsResponse {
@@ -66,8 +69,8 @@ export async function getProductsPage(options?: {
   first?: number;
   after?: string | null;
   country?: string;
-}): Promise<ProductsPageResult> {
-  const data = await storefrontFetch<ProductsResponse>(GET_ALL_PRODUCTS, {
+}): Promise<ProductsPageResult<ProductCardData>> {
+  const data = await storefrontFetch<ProductsResponse<ProductCardData>>(GET_ALL_PRODUCTS, {
     first: options?.first ?? 250,
     after: options?.after || null, country: options?.country,
   });
@@ -85,12 +88,12 @@ export async function getProductsPage(options?: {
  */
 export async function fetchAllCatalogProducts(
   options: FetchCatalogOptions = {}
-): Promise<ShopifyProduct[]> {
+): Promise<ProductCardData[]> {
   const maxItems = options.maxItems ?? 1000;
   const pageSize = Math.min(options.pageSize ?? 250, 250);
   const maxPages = Math.ceil(maxItems / pageSize) + 2;
 
-  const allProducts: ShopifyProduct[] = [];
+  const allProducts: ProductCardData[] = [];
   let currentCursor: string | null = null;
   let pageCount = 0;
 
@@ -121,18 +124,9 @@ export async function fetchAllCatalogProducts(
   return allProducts.slice(0, maxItems);
 }
 
-/**
- * Fetch products from Shopify (first page).
- * Returns an empty array if no products are found or API is not configured.
- */
-export async function getAllProducts(count = 20, country?: string): Promise<ShopifyProduct[]> {
-  try {
-    const page = await getProductsPage({ first: count, country });
-    return page.products;
-  } catch (error) {
-    console.error("[getAllProducts]", error);
-    return [];
-  }
+export async function getShelfProducts(country: string): Promise<ShelfProduct[]> {
+  const data = await storefrontFetch<ProductsResponse<ShelfProduct>>(GET_SHELF_PRODUCTS, { first: 50, country });
+  return data.products.edges.map(({ node }) => node);
 }
 
 /** Only the public channel can resolve an artist's link. Sold-out products remain visible. */
@@ -157,7 +151,21 @@ export async function getProductByHandle(
   handle: string, options: { signal?: AbortSignal; country?: string } = {}
 ): Promise<ShopifyProduct | null> {
   const query = options.country ? GET_PRODUCT_BY_HANDLE : GET_BASE_PRODUCT_BY_HANDLE;
-  const data = await storefrontFetch<ProductByHandleResponse>(query, { handle, country: options.country }, { cache: 'no-store', signal: options.signal });
+  return productWithAllOptions<ShopifyProduct>(query, handle, options);
+}
+
+export async function getCartOptions(handle: string, country: string, signal: AbortSignal) {
+  const product = await productWithAllOptions<ProductOptions>(GET_CART_OPTIONS, handle, { country, signal });
+  return product?.variants.edges.map(({ node }) => node) ?? [];
+}
+
+async function productWithAllOptions<T extends ProductOptions>(
+  query: string, handle: string, options: { country?: string; signal?: AbortSignal },
+) {
+  const read = (after?: string) => storefrontFetch<{ product: T | null }>(
+    query, { handle, country: options.country, after }, { cache: 'no-store', signal: options.signal },
+  );
+  const data = await read();
   const product = data.product;
   if (!product) return null;
   let pageInfo = product.variants.pageInfo;
@@ -166,7 +174,7 @@ export async function getProductByHandle(
     const after = pageInfo.endCursor;
     if (!after || seen.has(after)) throw new Error('Product options could not be loaded. Please retry.');
     seen.add(after);
-    const next = await storefrontFetch<ProductByHandleResponse>(query, { handle, after, country: options.country }, { cache: 'no-store', signal: options.signal });
+    const next = await read(after);
     if (!next.product) throw new Error('Product options could not be loaded. Please retry.');
     product.variants.edges.push(...next.product.variants.edges);
     pageInfo = next.product.variants.pageInfo;
@@ -181,8 +189,10 @@ export async function getProductByHandle(
  */
 export async function getCollectionByHandle(
   handle: string, options: { first?: number; after?: string | null; country?: string } = {}
-): Promise<ShopifyCollection | null> {
-  const data = await storefrontFetch<CollectionByHandleResponse>(GET_COLLECTION_BY_HANDLE, { handle, ...options });
+): Promise<CollectionListing | null> {
+  const data = await storefrontFetch<CollectionByHandleResponse>(GET_COLLECTION_BY_HANDLE, {
+    handle, first: options.first ?? 48, after: options.after || null, country: options.country,
+  });
   return data.collection;
 }
 

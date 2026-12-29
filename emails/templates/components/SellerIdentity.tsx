@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link } from "@react-email/components";
+import { Link } from "react-email";
 import { BUSINESS } from "../../../lib/config/business";
 
 /** Public seller details only; unsubscribe controls remain in each template. */

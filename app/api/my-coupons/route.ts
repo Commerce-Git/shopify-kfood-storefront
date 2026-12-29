@@ -7,38 +7,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { adminGraphQL } from "@/lib/shopify/admin";
-import { COUPON_CONFIG } from "@/lib/coupon-config";
+import { isDiscountUsed } from "@/lib/shopify/review-discount";
+import type { Coupon } from "@/lib/types/coupon";
+import { COUPONS_ENABLED, COUPON_DISCOUNT_LABEL } from "@/lib/coupon-config";
 
-interface CouponItem {
-  code: string;
-  discountLabel: string;
-  expiresAt: string;
-  status: "active" | "used" | "expired";
-  orderName: string;
-}
-
-async function isDiscountUsed(code: string): Promise<boolean> {
-  try {
-    const data = await adminGraphQL(
-      `query CheckDiscountUsage($code: String!) {
-        codeDiscountNodeByCode(code: $code) {
-          codeDiscount {
-            ... on DiscountCodeBasic {
-              asyncUsageCount
-            }
-          }
-        }
-      }`,
-      { code }
-    );
-    const discount = data?.data?.codeDiscountNodeByCode?.codeDiscount;
-    if (!discount) return false;
-    return discount.asyncUsageCount > 0;
-  } catch {
-    return false;
-  }
-}
+const privateResponse = { headers: { "Cache-Control": "private, no-store" } };
 
 export async function GET() {
   try {
@@ -49,8 +22,9 @@ export async function GET() {
     } = await supabase.auth.getUser();
 
     if (!user?.email || !user.email_confirmed_at) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Unauthorized" }, { ...privateResponse, status: 401 });
     }
+    if (!COUPONS_ENABLED) return NextResponse.json({ coupons: [] }, privateResponse);
 
     // Supabase에서 해당 이메일의 쿠폰 조회
     // The user-scoped client proves identity; protected review data is read only
@@ -64,64 +38,32 @@ export async function GET() {
 
     if (error) {
       console.error("[My Coupons] DB error:", error);
-      return NextResponse.json({ error: "Failed to fetch coupons" }, { status: 500 });
+      return NextResponse.json({ error: "Failed to fetch coupons" }, { ...privateResponse, status: 500 });
     }
 
     if (!reviews || reviews.length === 0) {
-      return NextResponse.json({ coupons: [] });
+      return NextResponse.json({ coupons: [] }, privateResponse);
     }
 
-    const discountLabel =
-      COUPON_CONFIG.discountType === "percentage"
-        ? `${COUPON_CONFIG.discountValue}% OFF`
-        : `$${COUPON_CONFIG.discountValue} OFF`;
+    const now = Date.now();
+    const checks = new Map<string, Promise<boolean>>();
+    const coupons = await Promise.all(reviews.map(async (review): Promise<Coupon> => {
+      const { coupon_code: code, coupon_expires_at: expiresAt, order_name: orderName } = review;
+      const item = { code, expiresAt, orderName, discountLabel: COUPON_DISCOUNT_LABEL };
+      if (new Date(expiresAt).getTime() < now) return { ...item, status: "expired" };
 
-    // Parallel check: only query Shopify for non-expired coupons
-    const nonExpiredIndices: number[] = [];
-    const usageChecks: Promise<boolean>[] = [];
-    const now = new Date();
+      // Reuse checks only within this request. No lookup is needed after expiry.
+      const used = checks.get(code) ?? isDiscountUsed(code);
+      checks.set(code, used);
+      return { ...item, status: await used ? "used" : "active" };
+    }));
 
-    for (let i = 0; i < reviews.length; i++) {
-      if (new Date(reviews[i].coupon_expires_at) >= now) {
-        nonExpiredIndices.push(i);
-        usageChecks.push(isDiscountUsed(reviews[i].coupon_code));
-      }
-    }
-
-    const usageResults = await Promise.allSettled(usageChecks);
-
-    // Build coupon items
-    const coupons: CouponItem[] = reviews.map((review, i) => {
-      const expired = new Date(review.coupon_expires_at) < now;
-
-      let status: CouponItem["status"];
-      if (expired) {
-        status = "expired";
-      } else {
-        const checkIndex = nonExpiredIndices.indexOf(i);
-        const result = usageResults[checkIndex];
-        const used = result?.status === "fulfilled" && result.value;
-        status = used ? "used" : "active";
-      }
-
-      return {
-        code: review.coupon_code,
-        discountLabel,
-        expiresAt: review.coupon_expires_at,
-        status,
-        orderName: review.order_name,
-      };
-    });
-
-    // active → used → expired 순, active 내에서는 만료 임박 순 (이미 ascending)
-    coupons.sort((a, b) => {
-      const order = { active: 0, used: 1, expired: 2 };
-      return order[a.status] - order[b.status];
-    });
-
-    return NextResponse.json({ coupons });
+    // Stable sort keeps the database expiry order within each status.
+    const rank = { active: 0, used: 1, expired: 2 };
+    coupons.sort((a, b) => rank[a.status] - rank[b.status]);
+    return NextResponse.json({ coupons }, privateResponse);
   } catch (err) {
     console.error("[My Coupons] Error:", err);
-    return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
+    return NextResponse.json({ error: "Something went wrong" }, { ...privateResponse, status: 500 });
   }
 }

@@ -8,14 +8,6 @@ interface EmailConsentNoticeProps {
   showLock?: boolean;
 }
 
-/**
- * Standardized legal compliance notice for all email capture forms.
- * Complies with:
- * - US CAN-SPAM Act & FTC Deceptive Practices Rules (Unsubscribe anytime notice)
- * - California CCPA / CPRA & CalOPPA (Notice at Collection with Privacy Policy link)
- * - EU & UK GDPR Articles 7(3) & 13 (Informed consent & withdrawal rights)
- * - Opens Privacy Policy in a new tab to preserve customer checkout & cart state.
- */
 export default function EmailConsentNotice({
   align = "center",
   className = "",

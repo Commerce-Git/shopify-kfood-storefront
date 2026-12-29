@@ -1,5 +1,6 @@
 import { stockLimitForVariant } from './items.ts';
-import { isUsdAmount, saleMessage, type BagQuote } from './market-prices.ts';
+import { saleMessage, type BagQuote } from './market-prices.ts';
+import { usdCents } from './money.ts';
 import type { ShopifyProductVariant } from '../shopify/types.ts';
 
 export type BagVariant = Pick<ShopifyProductVariant,
@@ -105,11 +106,13 @@ export function productQuoter(row: MarketPriceRow | null | undefined) {
     const confirmed = entry?.confirmedAmount === undefined && receipt?.state === 'verified'
       ? entry?.amount : entry?.confirmedAmount;
     const amount = variant.price?.amount;
+    const cents = usdCents(amount);
     if (!product || !balance || product.shopify_product_id !== variant.product.id ||
         receipt?.productId !== variant.product.id || typeof receipt.listId !== 'string' || !receipt.listId.trim() ||
         !['verified', 'pending', 'attention'].includes(receipt.state ?? '') ||
         !entry || !Number.isFinite(confirmed) || !confirmed || confirmed <= 0 ||
-        entry.amount !== confirmed || variant.price?.currencyCode !== 'USD' || !isUsdAmount(amount) || Number(amount) !== confirmed) {
+        entry.amount !== confirmed || variant.price?.currencyCode !== 'USD' ||
+        cents === null || cents !== usdCents(String(confirmed))) {
       return blockedQuote(id, 'PRICE_PENDING');
     }
     const available = balance(variant);

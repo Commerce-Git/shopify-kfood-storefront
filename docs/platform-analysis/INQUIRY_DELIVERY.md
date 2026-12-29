@@ -192,7 +192,7 @@ HTTP 조회가 감소해도 구독 갱신·연결·Broadcast·DB trigger 실행�
 | [고객 조회 API](../../../blank-seoul-admin/app/api/inquiries/[token]/route.ts) | thread 1회 조회 후 공개 대상 메시지 전체 1회 조회. 커서/limit 없음 | 성공 조회당 최소 2개 DB SELECT 요청. 반환 행·바이트는 대화 길이에 따라 증가 |
 | 같은 API | 저장 경로형 첨부마다 signed URL 생성 | 첨부가 A개면 조회당 추가 Storage API 요청 A회. 이미지 다운로드와 별개 |
 | [관리자 문의 훅](../../../blank-seoul-admin/app/manage/inquiries/hooks/useAdminInquiries.ts) 및 [작가 문의 훅](../../../blank-seoul-admin/app/artist/dashboard/hooks/useArtistInquiries.ts) | 이미 Postgres Changes 구독. 보이는 동안 120초마다 목록 및 선택 대화 재조회 | 고객용 Broadcast를 추가할 때 기존 구독량도 포함해야 함 |
-| [구독 공통 훅](../../../blank-seoul-admin/lib/hooks/useRealtimeSubscription.ts) | 마운트/언마운트에 따라 채널 생성/정리. 탭 숨김만으로 구독 해제하지 않음 | 숨긴 업무 화면도 연결 유지 가능. 채널 수와 소켓 수는 다르므로 실제 연결 수 측정 필요 |
+| 당시 `useRealtimeSubscription.ts`, [현재 문의 구독 훅](../../../blank-seoul-admin/lib/inquiries/useInquirySignals.ts) | 마운트/언마운트에 따라 채널 생성/정리. 탭 숨김만으로 구독 해제하지 않음 | 숨긴 업무 화면도 연결 유지 가능. 채널 수와 소켓 수는 다르므로 실제 연결 수 측정 필요 |
 
 작가 플로팅 메신저는 [대시보드](../../../blank-seoul-admin/app/artist/dashboard/page.tsx)에서 열린 동안 마운트한다. 모든 작가 방문자가 항상 문의 연결을 보유한다고 계산하지 않는다. 작가 thread 이벤트의 화면 필터는 수신 후 실행되므로 실제 서버 RLS가 송신 범위를 제한하는지 확인해야 한다. 이번 분석은 데이터 유출 여부를 확정한 보안 감사가 아니다.
 

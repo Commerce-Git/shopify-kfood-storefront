@@ -1,25 +1,17 @@
 "use client";
 
+import { formatUsd, lineCents, usdCents } from "@/lib/cart/money";
+
 import { ItemPriceNotice } from "../../components/BagPriceStatus";
 import React from "react";
 import Image from "next/image";
 import ProductLink from "@/app/components/ProductLink";
-import type { CartItem } from "@/lib/shopify/types";
-
-export interface ProductVariantOption {
-  id: string;
-  title: string;
-  availableForSale: boolean;
-  image?: {
-    url: string;
-    altText?: string | null;
-  } | null;
-}
+import type { CartItem, ProductVariantOption } from "@/lib/shopify/types";
 
 interface CartItemListProps {
   items: CartItem[];
   priced: ReadonlySet<string>;
-  productVariantsMap: Record<string, ProductVariantOption[]>;
+  productVariantsMap: ReadonlyMap<string, ProductVariantOption[]>;
   updateQuantity: (variantId: string, quantity: number) => void;
   removeFromCart: (variantId: string) => void;
   onOptionChange: (item: CartItem, newVariantId: string) => void;
@@ -50,8 +42,8 @@ export default function CartItemList({
       {/* Items List */}
       <div className="divide-y divide-[#E8DFC8]/40">
         {items.map((item) => {
-          const lineTotal = priced.has(item.variantId) ? (Number(item.price) * item.quantity).toFixed(2) : null;
-          const variants = productVariantsMap[item.productHandle];
+          const lineTotal = priced.has(item.variantId) ? lineCents(item.price, item.quantity) : null;
+          const variants = productVariantsMap.get(item.productHandle);
 
           return (
             <div
@@ -119,7 +111,7 @@ export default function CartItemList({
                 {item.variantTitle && item.variantTitle !== "Default Title" && (
                   <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-[#71717A]">
                     <span className="shrink-0 font-medium text-[11px]">Option:</span>
-                    {variants && variants.length > 1 ? (
+                    {variants && variants.length > 1 && variants.some(v => v.id === item.variantId) ? (
                       <select
                         value={item.variantId}
                         onChange={(e) => onOptionChange(item, e.target.value)}
@@ -152,10 +144,10 @@ export default function CartItemList({
                   {/* Price Breakdown */}
                   <div className="min-w-0">
                     <p className="text-sm sm:text-base font-extrabold text-[#18181B] leading-none">
-                      {lineTotal ? '$' + lineTotal : '—'}
+                      {formatUsd(lineTotal)}
                       {lineTotal && item.quantity > 1 && (
                         <span className="text-xs text-[#71717A] font-normal ml-1.5 whitespace-nowrap">
-                          (${item.price} each)
+                          ({formatUsd(usdCents(item.price))} each)
                         </span>
                       )}
                     </p>

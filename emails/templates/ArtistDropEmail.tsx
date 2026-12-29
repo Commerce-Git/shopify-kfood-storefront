@@ -1,3 +1,4 @@
+import { siteOrigin } from "../../lib/config/site";
 import * as React from "react";
 import {
   Body,
@@ -13,42 +14,38 @@ import {
   Section,
   Text,
   Tailwind,
-} from "@react-email/components";
+} from "react-email";
 import { SellerIdentity } from "./components/SellerIdentity";
 
 export interface ArtistDropEmailProps {
   customerName?: string;
-  artistName?: string;
-  artistSlug?: string;
-  artistAvatar?: string;
-  productTitle?: string;
-  productHandle?: string;
+  artistName: string;
+  artistSlug: string;
+  productTitle: string;
+  productHandle: string;
   productImageUrl?: string;
   productPrice?: string;
   storyHeading?: string;
   storyBody?: string;
-  unsubscribeArtistUrl?: string;
-  unsubscribeAllUrl?: string;
+  unsubscribeArtistUrl: string;
+  unsubscribeAllUrl: string;
 }
 
 export const ArtistDropEmail = ({
   customerName = "Valued Collector",
-  artistName = "Soyo Studio",
-  artistSlug = "soyo-studio",
-  productTitle = "Hunminjeongeum Reversible Tote Bag",
-  productHandle = "hunminjeongeum-reversible-tote-bag",
-  productImageUrl = "https://blank-seoul-storefront.vercel.app/assets/hanji_paper_luxury_wrapping.jpg",
-  productPrice = "$68.00",
+  artistName,
+  artistSlug,
+  productTitle,
+  productHandle,
+  productImageUrl,
+  productPrice,
   storyHeading = "Discover Something New from Korea",
   storyBody = "Explore this new addition to our collection of products made in Korea and shipped from Korea. Visit the product page for materials, availability and delivery details.",
-  unsubscribeArtistUrl = "https://blank-seoul-storefront.vercel.app/unsubscribe?artist=soyo-studio",
-  unsubscribeAllUrl = "https://blank-seoul-storefront.vercel.app/unsubscribe",
+  unsubscribeArtistUrl,
+  unsubscribeAllUrl,
 }: ArtistDropEmailProps) => {
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    "https://blank-seoul-storefront.vercel.app";
-  const dropUrl = `${baseUrl}/product/${productHandle}?utm_source=artist_drop&utm_medium=email&utm_campaign=${artistSlug}`;
-  
+  const dropUrl = `${siteOrigin}/product/${encodeURIComponent(productHandle)}?utm_source=artist_drop&utm_medium=email&utm_campaign=${encodeURIComponent(artistSlug)}`;
+
   const previewText = `New from ${artistName}: ${productTitle}`;
 
   return (
@@ -57,8 +54,8 @@ export const ArtistDropEmail = ({
         <Head />
         <Preview>{previewText}</Preview>
         <Body className="bg-[#FAF8F5] my-auto mx-auto font-sans px-2">
-          <Container className="border border-solid border-[#E8DFC8] rounded-2xl my-[32px] mx-auto p-[24px] max-w-[500px] bg-white shadow-md">
-            
+          <Container style={{ tableLayout: "fixed", overflowWrap: "anywhere" }} className="border border-solid border-[#E8DFC8] rounded-2xl my-[32px] mx-auto p-[24px] max-w-[500px] bg-white shadow-md">
+
             {/* 1. Brand and collection update */}
             <Section className="text-center pt-[8px] pb-[16px] border-b border-solid border-[#F4EFE6]">
               <Text className="text-[11px] font-bold tracking-[0.25em] text-[#C25E38] uppercase m-0">
@@ -88,9 +85,9 @@ export const ArtistDropEmail = ({
                 <Img
                   src={productImageUrl}
                   alt={productTitle}
-                  width="420"
-                  height="280"
-                  className="rounded-lg mx-auto object-cover max-w-full shadow-sm"
+                  width="100%"
+                  style={{ maxWidth: "420px", height: "auto" }}
+                  className="rounded-lg mx-auto shadow-sm"
                 />
               )}
               <Text className="text-[#C25E38] text-[11px] font-bold uppercase tracking-wider mt-[16px] mb-[4px]">
@@ -105,7 +102,6 @@ export const ArtistDropEmail = ({
                 </Text>
               )}
 
-              {/* Direct Response 1st Person CTA */}
               <Button
                 href={dropUrl}
                 className="bg-[#2D4A3E] hover:bg-[#1F3A2F] text-white text-[14px] font-bold py-[14px] px-[28px] rounded-full no-underline inline-block text-center shadow-md transition-all"
@@ -137,7 +133,7 @@ export const ArtistDropEmail = ({
               </Text>
             </Section>
 
-            {/* 6. Story (The Epiphany Bridge) */}
+            {/* 6. Product story */}
             <Section className="mt-[24px] px-[4px]">
               <Heading className="text-[#18181B] text-[15px] font-bold m-0">
                 {storyHeading}
@@ -193,4 +189,18 @@ export const ArtistDropEmail = ({
   );
 };
 
-export default ArtistDropEmail;
+// The CLI exports the default component without props. The broadcast API uses the named export.
+export default function ArtistDropPreview() {
+  return (
+    <ArtistDropEmail
+      artistName="Soyo Studio"
+      artistSlug="soyo-studio"
+      productTitle="Hunminjeongeum Reversible Tote Bag"
+      productHandle="hunminjeongeum-reversible-tote-bag"
+      productImageUrl={`${siteOrigin}/assets/hanji_paper_luxury_wrapping.jpg`}
+      productPrice="$68.00"
+      unsubscribeArtistUrl={`${siteOrigin}/unsubscribe?artist=soyo-studio`}
+      unsubscribeAllUrl={`${siteOrigin}/unsubscribe`}
+    />
+  );
+}

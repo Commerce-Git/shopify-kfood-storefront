@@ -1,5 +1,7 @@
 "use client";
 
+import { formatUsd, lineCents, usdCents } from "@/lib/cart/money";
+
 import { useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -16,7 +18,7 @@ export default function CartDrawer() {
   const {
     items,
     itemCount,
-    subtotal,
+    subtotalCents,
     pricing,
     isCartOpen,
     setIsCartOpen,
@@ -114,7 +116,7 @@ export default function CartDrawer() {
             </div>
           ) : (
             items.map((item) => {
-              const lineTotal = pricing.priced.has(item.variantId) ? (Number(item.price) * item.quantity).toFixed(2) : null;
+              const lineTotal = pricing.priced.has(item.variantId) ? lineCents(item.price, item.quantity) : null;
 
               return (
                 <div key={item.variantId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -152,10 +154,10 @@ export default function CartDrawer() {
                       </p>
                     )}
                     <p className="text-xs font-extrabold text-[#18181B] mt-1">
-                      {lineTotal ? '$' + lineTotal : '—'}
+                      {formatUsd(lineTotal)}
                       {lineTotal && item.quantity > 1 && (
                         <span className="text-[10px] text-[#71717A] font-normal ml-1">
-                          (${item.price} ea)
+                          ({formatUsd(usdCents(item.price))} ea)
                         </span>
                       )}
                     </p>
@@ -212,7 +214,7 @@ export default function CartDrawer() {
             <div className="flex items-center justify-between text-sm">
               <span className="font-medium text-[#71717A]">Subtotal</span>
               <span className="font-extrabold text-base text-[#18181B]">
-                {pricing.ready ? '$' + subtotal.toFixed(2) : '—'}
+                {pricing.ready ? formatUsd(subtotalCents) : '—'}
               </span>
             </div>
 

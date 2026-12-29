@@ -1,142 +1,32 @@
-# 📋 Blank Seoul — 운영 가이드
+# 스토어프런트 운영 점검표
 
-> 이 문서는 스토어프론트의 모든 자동화, 스케줄, 설정을 한눈에 볼 수 있는 운영 가이드입니다.
-> 기능을 추가하거나 변경할 때 이 문서도 함께 업데이트해 주세요.
+2026-12-29 로컬 소스 기준이다. 실제 배포·원격 설정은 [환경 분리](docs/environment-isolation.md)와 [플랫폼 운영 확인 항목](docs/platform-analysis/OPERATIONS.md)에서 구분해 확인한다.
 
----
+## 먼저 확인할 항목
 
-## ⏰ 크론잡 스케줄 (vercel.json)
+- **장바구니·결제** · [판매 상태](lib/constants.ts), 배송 국가, 선택한 옵션의 판매 가능 수량과 가격을 함께 점검한다. [결제 처리](lib/cart/checkout.ts)와 [구매 검증 기준](docs/technical/integration-review.md)을 따른다.
+- **작가·상품 누락** · [작가 목록](lib/artist-directory.ts) 조회 오류, [공개 작가 식별](lib/artists.ts), [국가별 상품 조회](lib/shopify/artist-products.ts)를 따로 확인한다. 조회 장애를 상품 수 0으로 해석하지 않는다. 캐시 갱신 기준은 [조회 원본](docs/technical/cache-architecture.md)을 따른다.
+- **주문·배송·취소** · [주문 API](app/api/orders/route.ts)와 [운송장 조회](app/api/track-order/route.ts)는 로그인한 구매자 기준으로 확인한다. [취소 요청](app/api/cancel-order/route.ts)은 요청 접수, 환불 및 최종 취소 결과를 구분한다. 처리 결과가 불명확할 때 같은 요청을 바로 반복하지 않는다.
+- **고객 문의** · [중계 코드](app/api/inquiries/proxyHelper.ts)의 Admin 연결 주소와 대상 환경을 확인한다. 문의 답변·첨부·실시간 알림은 [문의 전달 문서](docs/platform-analysis/INQUIRY_DELIVERY.md)를 따른다.
 
-| # | 크론잡 | 스케줄 | 설명 |
-|:-:|--------|--------|------|
-| 1 | `/api/cron/send-review-request` | 매일 01:00 UTC (10:00 KST) | 배송 완료 3주 후 리뷰 요청 이메일 발송 |
-| 2 | `/api/cron/coupon-reminder` | 매일 02:00 UTC (11:00 KST) | 쿠폰 만료 7일 전 리마인더 이메일 발송 (미사용만) |
+## 메일과 예약 작업
 
----
+[vercel.json](vercel.json)의 `crons`는 비어 있다. 외부 스케줄러 등록 여부는 별도 확인 대상이다. [리뷰 요청](app/api/cron/send-review-request/route.ts)과 [쿠폰 만료 안내](app/api/cron/coupon-reminder/route.ts)는 [공통 검사](app/api/cron/marketing.ts)를 거친다. 운영에서 인증을 통과해도 발송 중지 상태면 `skipped: true`로 끝나며 Shopify와 DB를 조회하지 않는다.
 
-## 📧 이메일 자동화
+신상품 알림과 문의 답변은 별도 경로다. 메일이 보이지 않을 때는 [발송 여부와 미리보기 구분](emails/EMAIL_PIPELINE.md)을 먼저 확인한다. 미리보기, 로그인, 문의 접수를 마케팅 구독으로 간주하지 않는다.
 
-| 이메일 | 트리거 | 템플릿 파일 |
-|--------|--------|------------|
-| 리뷰 요청 | 배송 완료 21일 후 (크론잡 #1) | `emails/ReviewRequestEmail.tsx` |
-| 쿠폰 발급 확인 | 리뷰 작성 직후 (즉시) | `emails/CouponConfirmationEmail.tsx` |
-| 쿠폰 만료 리마인더 | 쿠폰 만료 7일 전 (크론잡 #2) | `emails/CouponReminderEmail.tsx` |
+<a id="reviews-and-coupons"></a>
 
-> **발신자**: `Blank Seoul <support@blankseoul.com>`
+## 리뷰·쿠폰
 
----
+**리뷰는 보상 없이 받는다.** [공통 설정](lib/coupon-config.ts)의 `COUPONS_ENABLED = false`는 판매 상태 및 메일 발송 설정과 독립적이다. 변경하려면 스토어프런트를 다시 빌드해 배포해야 한다.
 
-## 🎫 쿠폰 설정
+- [리뷰 폼](app/review/page.tsx)에서 유효한 링크로 별점과 후기를 받는다. [리뷰 API](app/api/review/route.ts)는 별점이 없는 행만 한 번 갱신한다. 재방문과 중복 제출은 완료로 표시한다. 새 링크의 유효기간은 60일이며 이미 발급한 링크는 저장된 만료일을 따른다. 공개 조회는 승인된 후기만 반환한다.
+- 계정과 장바구니에서 쿠폰을 표시하거나 조회하지 않는다. [쿠폰 API](app/api/my-coupons/route.ts)를 직접 호출하면 인증·이메일 확인 후 빈 목록을 반환한다. 결제 요청에 쿠폰 코드를 보내지 않는다. 리뷰 보상 발급, 취소 후 재발급, 만료 안내도 중지한다.
+- 기존 DB 쿠폰 값과 Shopify 할인 코드는 유지한다. 이 설정으로 Shopify 결제창의 할인 입력란이나 기존 코드의 사용 가능 여부가 바뀌지는 않는다. 과거에 안내한 혜택과 신청 문의는 실제 발급 조건을 확인해 대응한다.
 
-**설정 파일**: `lib/coupon-config.ts`
+**재개 전 확인** · [기존 할인 조회](lib/shopify/review-discount.ts)는 조회 실패를 미사용으로 처리할 수 있고, 이전 발급분에도 현재 할인 문구를 사용한다. 조회 불가 상태와 발급 당시 조건을 구분하고, 발급·재시도·취소·재발급·만료 및 Shopify 실제 적용 금액을 개발 환경에서 검증한다. [리뷰 회귀 검사](tests/unit/account-orders.test.ts)와 [메일 점검](emails/EMAIL_PIPELINE.md)을 함께 확인한다.
 
-| 설정 | 현재 값 | 설명 |
-|------|---------|------|
-| `discountType` | `percentage` | 할인 유형 (percentage / fixed_amount) |
-| `discountValue` | `15` | 15% OFF |
-| `validityDays` | `30` | 쿠폰 유효기간 (리뷰 작성일 기준) |
-| `tokenExpiryDays` | `60` | 리뷰 토큰 유효기간 (이메일 발송일 기준) |
-| `reminderDaysBeforeExpiry` | `7` | 만료 리마인더 발송 시점 |
-| `usageLimit` | `1` | 쿠폰 사용 횟수 (취소 시 새 쿠폰 자동 발급) |
-| `minimumOrderAmount` | `null` | 최소 주문 금액 (null = 없음) |
+## 검증과 기록
 
-### 할인율 변경 방법
-1. `lib/coupon-config.ts` 열기
-2. `discountValue: 15` → 원하는 숫자로 수정
-3. git push → 자동 배포
-
----
-
-## ⭐ 리뷰 시스템
-
-### 리뷰 플로우
-```
-이메일 → /review?token=xxx → 6단계 위저드 → Shopify 쿠폰 자동 생성 → 쿠폰 노출
-```
-
-### 리뷰 승인 방식
-- **기본**: 자동 승인 (`approved`)
-- **금지어 탐지 시**: 수동 확인 필요 (`pending`)
-- **금지어 목록**: `lib/review-filter.ts`
-
-### 리뷰 승인/거절 방법 (수동)
-1. Supabase 대시보드 → `reviews` 테이블
-2. `status` 컬럼에서 `pending` → `approved` 또는 `rejected` 변경
-
-### 상품 페이지 리뷰 위젯
-- 실제 리뷰 3개 이상: Supabase에서 실시간 조회
-- 3개 미만: MOCK 데이터 폴백 (Verified 배지 없음)
-- 파일: `app/components/Reviews.tsx`
-
----
-
-## 🗂️ 주요 파일 맵
-
-### API 라우트
-| 경로 | 메서드 | 설명 |
-|------|:------:|------|
-| `/api/review` | POST | 리뷰 제출 + 쿠폰 생성 + 확인 이메일 |
-| `/api/review` | GET | 승인된 리뷰 조회 / 토큰 상태 조회 |
-| `/api/my-coupons` | GET | 로그인 사용자의 쿠폰 목록 조회 |
-| `/api/orders` | GET | 주문 조회 |
-| `/api/cancel-order` | POST | 주문 취소 + 환불 + 쿠폰 자동 재발급 |
-| `/api/track-order` | GET | 배송 추적 |
-| `/api/cron/send-review-request` | GET | 리뷰 요청 크론잡 |
-| `/api/cron/coupon-reminder` | GET | 쿠폰 리마인더 크론잡 |
-
-### 페이지
-| 경로 | 설명 |
-|------|------|
-| `/` | 메인 (Hero + Story + Offer + Trust + Reviews + FAQ) |
-| `/product/[handle]` | 상품 상세 (+ SEO JSON-LD) |
-| `/review` | 리뷰 작성 (6단계 위저드) |
-| `/cart` | 장바구니 |
-| `/account` | 계정 관리 |
-| `/order-lookup` | 주문 조회 |
-| `/faq` | FAQ |
-| `/about` | 소개 |
-| `/policies/*` | 약관, 개인정보, 배송, 반품 |
-
-### 설정 파일
-| 파일 | 설명 |
-|------|------|
-| `lib/coupon-config.ts` | 쿠폰 할인율, 유효기간 등 |
-| `lib/snack-options.ts` | 스낵/카테고리 옵션 목록 |
-| `lib/review-filter.ts` | 리뷰 금지어 필터 |
-| `lib/constants.ts` | 주문 취소 윈도우 (12시간) |
-| `vercel.json` | 크론잡 스케줄 |
-| `.env.local` | 환경 변수 (API 키, 시크릿) |
-
----
-
-## 🔑 환경 변수 목록
-
-| 변수 | 용도 |
-|------|------|
-| `NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN` | Shopify 스토어 도메인 |
-| `NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN` | Shopify Storefront API 공개 토큰 |
-| `SHOPIFY_CLIENT_ID` | Shopify Admin API 인증 |
-| `SHOPIFY_CLIENT_SECRET` | Shopify Admin API 인증 |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase 프로젝트 URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase 브라우저측 인증 (RLS 적용) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase 서버측 인증 (RLS 우회) |
-| `RESEND_API_KEY` | Resend 이메일 발송 |
-| `NEXT_PUBLIC_SITE_URL` | 이메일 내 링크 기본 URL |
-| `CRON_SECRET` | Vercel 크론잡 보안 토큰 |
-| `UNSUBSCRIBE_SECRET` | 이메일 수신 거부 HMAC 서명 키 |
-
-고객 직접 취소 시간은 어드민 주문 화면의 발주 대기시간을 따릅니다. 주문별 적용 기준은 [물류 운영 문서](../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md)에 있습니다.
-
----
-
-## 📊 Supabase 테이블
-
-| 테이블 | 용도 |
-|--------|------|
-| `reviews` | 리뷰 + 피드백 + 쿠폰 통합 |
-| `storefront_customers` | Supabase Auth 기반 고객 프로필 |
-| `storefront_cancel_requests` | 주문 취소 요청 이력 |
-| `customer_feedback` | 고객 피드백 (Contact Us) |
-| `email_opt_out` | 이메일 수신 거부 목록 |
-| `shopify_token_cache` | Shopify Admin API 토큰 캐시 |
-| `feedback` | (레거시) 기존 피드백 데이터 보존용 |
+실행 명령은 [개발 안내](README.md#로컬-개발)를 따른다. 실패한 요청은 환경, 경로, 시각, 응답 상태, 재현 조건을 남긴다. 고객 이메일, 인증 링크, 서명, 쿠폰 코드와 요청 본문은 공유 기록에서 제외한다. 원격 주문·결제·메일 결과는 모의 테스트 결과와 분리한다.

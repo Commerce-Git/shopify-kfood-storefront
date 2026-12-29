@@ -1,4 +1,7 @@
 # 🍵 한국 전통 공예품 글로벌 D2C 안전·취급 관리 표준 정책서 (SOP-CMP-2026-04)
+
+> 2026-12-29 정리. 아래 내용은 초기 상품 관리 시안이다. 현재 페이지의 표시 기준은 [상품 아코디언](../app/components/ProductTrustAccordions.tsx)과 [카테고리 설정](../lib/config/categoryMaster.ts)을 함께 확인한다. 개별 상품의 재료와 인증 여부는 별도로 확인한다.
+
 ## (Global D2C Craft Safety, Regulatory Compliance & Connoisseur Care Policy)
 
 본 문서는 **블랭크서울 스토어프론트(`blank-seoul-storefront`)** 전 영역에 적용되는 **한국 전통 수공예품 안전성(Safety) 및 소장가 취급 관리(Connoisseur Care) 표준 운영 지침서(Standard Operating Procedure)**입니다.
@@ -313,6 +316,3 @@
 * **단일 마스터 소스코드:** [`lib/config/categoryMaster.ts`](../lib/config/categoryMaster.ts)
 * **어드민 위계 명세서:** [`docs/Category_Hierarchy_Master_Map.md`](<Category_Hierarchy_Master_Map.md>)
 * **프론트엔드 아코디언 컴포넌트 (단일 보증서 SSOT):** [`app/components/ProductTrustAccordions.tsx`](../app/components/ProductTrustAccordions.tsx)
-* **마이크로 안심 뱃지 컴포넌트 (개별 컴포넌트):** [`app/components/ProductCareBadges.tsx`](../app/components/ProductCareBadges.tsx)
-* **테스트 및 검증 스위트:** [`scratch/test_safe_by_default.ts`](../scratch/test_safe_by_default.ts), [`scratch/test_craft_care.ts`](../scratch/test_craft_care.ts)
-

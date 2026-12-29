@@ -56,7 +56,7 @@ function graphql(query, variables={}) {
  }
  if (query.includes('GetSavedProducts')) return {data:{nodes:variables.ids.map(id=>[...products,otherStudio].find(p=>p.id===id)||null)}};
  if (query.includes('GetVariantStock')) return {data:{node:variants.find(v=>v.id===variables.id)||null}};
- if (query.includes('GetProductByHandle')) {
+ if (query.includes('GetProductByHandle') || query.includes('CartOptions')) {
    const alias = /^(?:bs-)?11111111-1111-4111-8111-111111111111$/.test(variables.handle);
    const product = structuredClone(alias ? products[0] : [otherStudio,...products].find(p => p.handle === variables.handle) ?? null);
    if (alias) product.handle = variables.handle;
@@ -66,6 +66,15 @@ function graphql(query, variables={}) {
      for (const price of Object.values(product.priceRange)) price.amount = String(Number(price.amount) + 10);
    }
    return {data:{product}};
+ }
+ if (query.includes('GetShelfProducts')) {
+   const shelf = catalog.map(({id,handle,title,vendor,productType,tags,images,availableForSale},i) => {
+     // The second listing has another size in stock, but its first variant is sold out.
+     const node = { id:'gid://shopify/ProductVariant/' + (i * 10 + 101), title:variants[0].title,
+       availableForSale: i !== 1, price:variants[0].price };
+     return {id,handle,title,vendor,productType,tags,images,availableForSale,variants:{edges:[{node}]}};
+   });
+   return {data:{products:page(variables.first,null,shelf)}};
  }
  if (query.includes('GetAllProducts')) return {data:{products:page(variables.first,variables.after,catalog)}};
  if (query.includes('GetCollectionByHandle')) return {data:{collection:{id:'collection',handle:variables.handle,title:'Bags & Pouches',description:'Collection',products:page(variables.first,variables.after,variables.handle==='bags-pouches'?catalog:[])}}};
@@ -82,4 +91,14 @@ function graphql(query, variables={}) {
  if (query.includes('GetAllCollections')) return {data:{collections:{edges:[]}}};
  throw new Error('Unexpected fixture query: '+query.slice(0,70));
 }
-module.exports={graphql,products,variants};
+// Reversed source order plus the internal all-products selector.
+function catalogProfiles(offset, limit) {
+  return Array.from({length: Math.min(limit, 10001 - offset)}, (_, i) => {
+    const id = 10000 - offset - i;
+    if (id === 0) return {artist_name: '관리자 모드', artist_name_en: '__ALL__', avatar_url: null};
+    const serial = String(id).padStart(5, '0');
+    return {artist_name: '테스트 작가 ' + serial, artist_name_en: 'QA Studio ' + serial, avatar_url: null};
+  });
+}
+
+module.exports={graphql,products,variants,catalogProfiles};

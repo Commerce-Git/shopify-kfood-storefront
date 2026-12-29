@@ -5,7 +5,7 @@ import { generateUnsubscribeUrl, generateOneClickUnsubscribeApiUrl } from "@/lib
 import { adminGraphQL } from "@/lib/shopify/admin";
 import { getArtistBySlug } from "@/lib/artists";
 import { ArtistDropEmail } from "@/emails/templates/ArtistDropEmail";
-import { render } from "@react-email/components";
+import { render } from "react-email";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { ActiveArtistDropSubscriber } from "@/lib/supabase/types";
 

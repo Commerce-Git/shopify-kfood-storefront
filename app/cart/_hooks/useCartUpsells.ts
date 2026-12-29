@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import type { CartItem } from "@/lib/shopify/types";
-import type { CompanionProduct, ArtistToFollow } from "@/app/api/cart-companions/route";
+import { companionQuery, createCompanionLoader, type CompanionProduct, type Recommendations } from "@/lib/cart/companions";
 
 import { useMarket } from "@/app/components/MarketProvider";
 
@@ -11,57 +11,31 @@ interface UseCartUpsellsProps {
   addToCart: (item: CartItem, open: boolean) => Promise<boolean>;
 }
 
-// Module-level in-memory cache to prevent redundant fetches when quantity changes
-const companionCache = new Map<string, { companions: CompanionProduct[]; artistsToFollow: ArtistToFollow[] }>();
+const loadCompanions = createCompanionLoader(fetch);
 
 export function useCartUpsells({ items, addToCart }: UseCartUpsellsProps) {
   const { country } = useMarket();
-  const [companions, setCompanions] = useState<CompanionProduct[]>([]);
-  const [artistsToFollow, setArtistsToFollow] = useState<ArtistToFollow[]>([]);
-  const [fetchedKey, setFetchedKey] = useState<string>("");
+  const query = companionQuery(country, items);
+  const [result, setResult] = useState<{ query: string; data: Recommendations | null }>();
   const [addedUpsellId, setAddedUpsellId] = useState<string | null>(null);
 
-  // Derive unique sorted handles key so quantity updates (1 -> 2) don't trigger refetch
-  const handlesKey = country && Array.from(new Set(items.map((i) => i.productHandle.toLowerCase())))
-    .sort()
-    .join(",");
-
-  const cacheKey = JSON.stringify([country, handlesKey]);
-
   useEffect(() => {
-    // If no items in cart or already cached, skip effect (derived state handles render directly)
-    if (!handlesKey || companionCache.has(cacheKey)) return;
-
-    let isMounted = true;
-
-    fetch(`/api/cart-companions?handles=${encodeURIComponent(handlesKey)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!isMounted) return;
-        if (data.success) {
-          const comp = data.companions || [];
-          const artists = data.artistsToFollow || [];
-          companionCache.set(cacheKey, { companions: comp, artistsToFollow: artists });
-          setCompanions(comp);
-          setArtistsToFollow(artists);
-        } else {
-          setCompanions([]);
-          setArtistsToFollow([]);
-        }
-        setFetchedKey(cacheKey);
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error("[useCartUpsells Error]:", err);
-        setCompanions([]);
-        setArtistsToFollow([]);
-        setFetchedKey(cacheKey);
-      });
-
+    if (!query) return;
+    let active = true;
+    function refresh() {
+      if (document.hidden) return;
+      loadCompanions(query).then(
+        data => { if (active) setResult({ query, data }); },
+        () => { if (active) setResult({ query, data: null }); },
+      );
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      isMounted = false;
+      active = false;
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [handlesKey, cacheKey]);
+  }, [query]);
 
   const handleAddUpsell = async (upsell: CompanionProduct) => {
     const added = await addToCart({
@@ -81,16 +55,11 @@ export function useCartUpsells({ items, addToCart }: UseCartUpsellsProps) {
     }, 800);
   };
 
-  // React 19 Derived State: calculate during render to avoid cascading renders in useEffect
-  const cachedData = handlesKey ? companionCache.get(cacheKey) : null;
-  const activeCompanions = handlesKey ? (cachedData?.companions ?? (fetchedKey === cacheKey ? companions : [])) : [];
-  const activeArtistsToFollow = handlesKey ? (cachedData?.artistsToFollow ?? (fetchedKey === cacheKey ? artistsToFollow : [])) : [];
-  const activeIsLoading = Boolean(handlesKey && !cachedData && fetchedKey !== cacheKey);
-
+  const current = result?.query === query ? result.data : null;
   return {
-    companions: activeCompanions,
-    artistsToFollow: activeArtistsToFollow,
-    isLoading: activeIsLoading,
+    companions: current?.companions ?? [],
+    artistsToFollow: current?.artistsToFollow ?? [],
+    isLoading: Boolean(query && result?.query !== query),
     addedUpsellId,
     handleAddUpsell,
   };

@@ -1,9 +1,8 @@
 // App-wide constants
 
 /**
- * Global Store Launch Status
- * - "preview": Logistics contract pending. Purchasing disabled. Collects launch waitlist emails with zero discount promises.
- * - "live": Official international express logistics active. Standard Add to Cart & Shopify Checkout.
+ * Storefront behavior, independent of the deployment environment.
+ * "preview" shows the launch waitlist. "live" enables the purchase flow.
  */
 export const STORE_LAUNCH_STATUS: "preview" | "live" =
   (process.env.NEXT_PUBLIC_STORE_LAUNCH_STATUS as "preview" | "live") || "preview";

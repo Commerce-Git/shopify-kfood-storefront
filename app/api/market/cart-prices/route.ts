@@ -4,6 +4,7 @@ import { getProductQuoters } from '@/lib/cart/sale-rows';
 import { storefrontFetch } from '@/lib/shopify/storefront';
 import { productQuoter, type BagVariant } from '@/lib/cart/availability';
 import { marketUnavailable } from '@/lib/markets/registry';
+import { SHOPIFY_LINE_LIMIT } from '@/lib/cart/market-prices';
 
 const query = `query BagPrices($ids: [ID!]!, $country: CountryCode!) @inContext(country: $country) {
   nodes(ids: $ids) { ... on ProductVariant {
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
   const input = await request.json().catch(() => null);
   const ids: unknown = input?.ids;
   const quantities: unknown = input?.quantities;
-  if (!Array.isArray(ids) || !ids.length || ids.length > 250 || new Set(ids).size !== ids.length ||
+  if (!Array.isArray(ids) || !ids.length || ids.length > SHOPIFY_LINE_LIMIT || new Set(ids).size !== ids.length ||
       !ids.every(id => typeof id === 'string' && /^gid:\/\/shopify\/ProductVariant\/\d+$/.test(id)) ||
       (quantities !== undefined && (!Array.isArray(quantities) || quantities.length !== ids.length ||
         !quantities.every(q => Number.isSafeInteger(q) && q > 0)))) {

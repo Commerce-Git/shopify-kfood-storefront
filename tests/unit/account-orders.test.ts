@@ -1,11 +1,15 @@
+import * as couponConfig from '../../lib/coupon-config.ts';
+const { COUPON_DISCOUNT_LABEL } = couponConfig;
+const rewardsOn = { ...couponConfig, COUPONS_ENABLED: true };
 import { SHOPIFY_API_VERSION } from '../../lib/shopify/version.ts';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import crypto from 'node:crypto';import ts from 'typescript';
-import { ARTIST_FOLLOW_STORAGE_KEY, prepareAccountStorage, WISHLIST_STORAGE_KEY } from '../../lib/security/account-storage.ts';
+import { ARTIST_FOLLOW_STORAGE_KEY, prepareAccountStorage, WAITLIST_STORAGE_KEY, WISHLIST_STORAGE_KEY } from '../../lib/security/account-storage.ts';
 import { aggregateArtistStatus, aggregateWmsStatus } from '../../lib/orders/status.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The VM loads varying module exports for isolated route tests.
 function load(file: string, stubs: Record<string, unknown> = {}, extras: Record<string, unknown> = {}): any {
   const mod = { exports: {} };const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   vm.runInNewContext(code,{module:mod,exports:mod.exports,URL,URLSearchParams,AbortSignal,setTimeout,process:{env:{NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN:'test.myshopify.com',SHOPIFY_CLIENT_ID:'test',SHOPIFY_CLIENT_SECRET:'test'}},console:{warn(){},error(){},log(){}},...extras,require:(name:string)=>{
+      if (name === 'next/cache' && !(name in stubs)) return { unstable_cache: (fn: unknown) => fn };
       if (name === './version.ts' || name === '@/lib/shopify/version') return { SHOPIFY_API_VERSION };
     if(name in stubs)return stubs[name];if(name==='next/server')return {NextResponse:Response};if(name==='node:crypto')return crypto;
     if(name==='@/lib/errors')return {errorMessage:()=>''};
@@ -176,16 +180,35 @@ test('retired preferences never reach login sync, including writes from an older
   assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), '["new-product"]');
 });
 
+test('a launch waitlist address survives only while the same owner remains active', () => {
+  const local = accountStorage({
+    blank_seoul_waitlist_registered: 'true',
+    blank_seoul_waitlist_email: 'old@example.invalid',
+    [WAITLIST_STORAGE_KEY]: 'a@example.invalid',
+  });
+  prepareAccountStorage(local, 'A');
+  assert.equal(local.getItem('blank_seoul_waitlist_email'), null);
+  assert.equal(local.getItem('blank_seoul_waitlist_registered'), null);
+  assert.equal(local.getItem(WAITLIST_STORAGE_KEY), 'a@example.invalid');
+  for (const owner of ['B', null, 'A']) {
+    local.setItem(WAITLIST_STORAGE_KEY, 'prior@example.invalid');
+    prepareAccountStorage(local, owner);
+    assert.equal(local.getItem(WAITLIST_STORAGE_KEY), null);
+  }
+});
+
 test('current guest and same-account preferences survive login, then clear on switch or logout', () => {
   for (const previous of ['', 'A']) {
     for (const next of [null, 'B']) {
       const storage = accountStorage({
         blank_seoul_storage_owner: previous,
+        'blank_seoul_subscribed_buyer@example.invalid': 'true',
         [WISHLIST_STORAGE_KEY]: '["new-product"]',
         [ARTIST_FOLLOW_STORAGE_KEY]: '["new-maker"]',
       });
       prepareAccountStorage(storage, 'A');
       assert.equal(storage.getItem('orders_old'), null);
+      assert.equal(storage.getItem('blank_seoul_subscribed_buyer@example.invalid'), null);
       assert.equal(storage.getItem(WISHLIST_STORAGE_KEY), '["new-product"]');
       assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), '["new-maker"]');
       prepareAccountStorage(storage, next);
@@ -219,7 +242,55 @@ test('anonymous and unverified order requests do not acquire Shopify token or lo
   }
 });
 
-test('concurrent review submissions create one discount and save/send once', async () => {
+test('paused rewards save one concurrent review without reading or updating coupon fields', async () => {
+  assert.equal(couponConfig.COUPONS_ENABLED, false);
+  let writes = 0, external = 0;
+  const review = { rating: null as number | null, token_expires_at: '2099-01-01', coupon_code: 'LEGACY' };
+  const api = load('app/api/review/route.ts', {
+    '@/lib/supabase/admin': { supabaseAdmin: { from: () => ({
+      select(fields: string) {
+        assert.equal(fields, 'rating, token_expires_at');
+        return { eq: () => ({ single: async () => ({ data: { ...review } }) }) };
+      },
+      update(values: Record<string, unknown>) {
+        assert.equal(values.body, 'Useful product.');
+        assert.equal(values.status, 'approved');
+        assert.ok(!Object.keys(values).some(key => /coupon|reminder/.test(key)));
+        return { eq: () => ({ is(column: string, expected: unknown) {
+          assert.deepEqual([column, expected], ['rating', null]);
+          return { select: () => ({ maybeSingle: async () => {
+            if (review.rating !== null) return { data: null };
+            writes++;
+            review.rating = Number(values.rating);
+            return { data: { id: 1 } };
+          } }) };
+        } }) };
+      },
+    }) } },
+    '@/lib/shopify/admin': { adminGraphQL: () => { external++; } },
+    '@/emails': { sendCouponConfirmationEmail: () => { external++; } },
+    '@/lib/review-filter': { getReviewStatus: () => 'approved' },
+  });
+  const submit = () => api.POST(new Request('https://example.invalid/api/review', {
+    method: 'POST', body: JSON.stringify({ token: 'fixture', rating: 4, body: 'Useful product.' }),
+  }));
+  const results = await Promise.all([submit(), submit()]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const duplicate = await submit();
+  assert.equal(duplicate.status, 409);
+  for (const response of [...results, duplicate]) {
+    const data = await response.json();
+    assert.equal(data.status, 'submitted');
+    assert.doesNotMatch(JSON.stringify(data), /LEGACY|coupon|discount/i);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  }
+  assert.equal(review.rating, 4);
+  assert.equal(review.coupon_code, 'LEGACY');
+  assert.equal(writes, 1);
+  assert.equal(external, 0);
+});
+
+test('when enabled, concurrent review submissions create one discount and save/send once', async () => {
   let discount: {title: string; endsAt: string} | null = null;
   let creations=0, emails=0, saved=false;
   const review={token:'private-review-token',rating:null,customer_email:'fixture@example.com',customer_name:'Fixture Buyer',token_expires_at:'2999-01-01'};
@@ -235,7 +306,7 @@ test('concurrent review submissions create one discount and save/send once', asy
       return {data:{discountCodeBasicCreate:{codeDiscountNode:{id:'discount'},userErrors:[]}}};
     }throw new Error('Unexpected mutation');
   }};
-  const api=load('app/api/review/route.ts',{'@/lib/supabase/admin':{supabaseAdmin:database},'@/lib/shopify/admin':admin,'@/emails':{sendCouponConfirmationEmail:async()=>{emails++;}},'@/lib/review-filter':{getReviewStatus:()=> 'approved'}});
+  const api=load('app/api/review/route.ts',{'@/lib/coupon-config':rewardsOn,'@/lib/supabase/admin':{supabaseAdmin:database},'@/lib/shopify/admin':admin,'@/emails':{sendCouponConfirmationEmail:async()=>{emails++;}},'@/lib/review-filter':{getReviewStatus:()=> 'approved'}});
   const request=()=>new Request('http://local/api/review',{method:'POST',body:JSON.stringify({token:review.token,rating:5,body:'Useful product.'})});
   const responses=await Promise.all([api.POST(request()),api.POST(request())]);
   assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);assert.equal(creations,1);assert.equal(emails,1);
@@ -341,4 +412,209 @@ test('marketing consent requires a matching default address and a confirmed chan
   confirm = true;
   assert.equal((await api.updateMarketingConsent('buyer@example.com', 'UNSUBSCRIBED')).success, true);
   assert.equal(writes, 2);
+});
+
+test('paused coupon list still authenticates and skips reviews and Shopify', async () => {
+  for (const user of [null, { email: 'buyer@example.invalid' }, { email: 'buyer@example.invalid', email_confirmed_at: '2026-01-01' }]) {
+    let calls = 0;
+    const api = load('app/api/my-coupons/route.ts', {
+      '@/lib/supabase/server': { createClient: () => ({ auth: { getUser: () => ({ data: { user } }) } }) },
+      '@/lib/supabase/admin': { supabaseAdmin: { from: () => { calls++; } } },
+      '@/lib/shopify/review-discount': { isDiscountUsed: () => { calls++; } },
+    });
+    const result = await api.GET();
+    assert.equal(result.status, user?.email_confirmed_at ? 200 : 401);
+    assert.equal(result.headers.get('cache-control'), 'private, no-store');
+    if (result.ok) assert.deepEqual(await result.json(), { coupons: [] });
+    assert.equal(calls, 0);
+  }
+});
+
+test('when enabled, coupon checks skip expired codes, reuse duplicates within one request and preserve expiry order', async () => {
+  const email = 'buyer@example.invalid';
+  const usageCalls: string[] = [];
+  const reviews = [
+    ['EXPIRED', '2000-01-01'], ['USED', '2099-01-01'],
+    ['FIRST', '2099-01-02'], ['SECOND', '2099-01-03'], ['USED', '2099-01-04'],
+  ].map(([coupon_code, coupon_expires_at], i) => ({ coupon_code, coupon_expires_at, order_name: '#' + i }));
+  const query = {
+    select() { return this; },
+    eq(key: string, value: string) {
+      assert.equal(key, 'customer_email');
+      assert.equal(value, email);
+      return this;
+    },
+    not() { return this; },
+    order() { return { data: reviews }; },
+  };
+  const api = load('app/api/my-coupons/route.ts', {
+    '@/lib/coupon-config': rewardsOn,
+    '@/lib/supabase/server': { createClient: () => ({
+      auth: { getUser: () => ({ data: { user: { email, email_confirmed_at: '2026-01-01' } } }) },
+    }) },
+    '@/lib/supabase/admin': { supabaseAdmin: { from: () => query } },
+    '@/lib/shopify/admin': {
+      adminGraphQL: async (_query: string, { code }: { code: string }) => {
+        usageCalls.push(code);
+        return { data: { codeDiscountNodeByCode: { codeDiscount: { asyncUsageCount: code === 'USED' ? 1 : 0 } } } };
+      },
+    },
+  });
+  for (let request = 0; request < 2; request++) {
+    usageCalls.length = 0;
+    const { coupons } = await (await api.GET()).json();
+    assert.deepEqual(usageCalls.sort(), ['FIRST', 'SECOND', 'USED']);
+    assert.deepEqual(coupons.map((c: { status: string; orderName: string }) => [c.status, c.orderName]), [
+      ['active', '#2'], ['active', '#3'], ['used', '#1'], ['used', '#4'], ['expired', '#0'],
+    ]);
+    assert.ok(coupons.every((coupon: { discountLabel: string }) => coupon.discountLabel === COUPON_DISCOUNT_LABEL));
+  }
+});
+
+test('review lookup rejects invalid pending links and keeps submitted reviews private with or without rewards', async () => {
+  const review = {
+    rating: null as number | null, coupon_code: null as string | null,
+    coupon_expires_at: '2099-02-01', token_expires_at: '2099-01-01',
+  };
+  const query = {
+    select(fields: string) {
+      assert.ok(fields.includes('token_expires_at'));
+      return this;
+    },
+    eq() { return this; },
+    single() { return { data: review }; },
+  };
+  const api = load('app/api/review/route.ts', {
+    '@/lib/supabase/admin': { supabaseAdmin: { from: () => query } },
+    '@/lib/shopify/review-discount': {}, '@/emails': {}, '@/lib/review-filter': {},
+  });
+  const get = () => api.GET(new Request('https://example.invalid/api/review?token=fixture'));
+  assert.deepEqual(await (await get()).json(), { status: 'pending' });
+  for (const expiry of ['invalid', '2001-01-01']) {
+    review.token_expires_at = expiry;
+    const response = await get();
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await response.json()).status, 'not_found');
+  }
+  review.rating = 5;
+  assert.deepEqual(await (await get()).json(), { status: 'submitted' });
+  review.coupon_code = 'REVIEW-FIXTURE';
+  assert.deepEqual(await (await get()).json(), { status: 'submitted' });
+  const enabled = load('app/api/review/route.ts', {
+    '@/lib/coupon-config': rewardsOn,
+    '@/lib/supabase/admin': { supabaseAdmin: { from: () => query } },
+    '@/lib/shopify/review-discount': {}, '@/emails': {}, '@/lib/review-filter': {},
+  });
+  const result = await enabled.GET(new Request('https://example.invalid/api/review?token=fixture'));
+  assert.deepEqual(await result.json(), {
+    status: 'submitted', couponCode: review.coupon_code,
+    couponExpiresAt: review.coupon_expires_at, discountLabel: COUPON_DISCOUNT_LABEL,
+  });
+});
+
+test('guest follows stay local, rapid changes coalesce and a switched account cancels pending sync', async () => {
+  const storage = accountStorage({ blank_seoul_follow_email: 'previous@example.invalid' });
+  prepareAccountStorage(storage, null);
+  assert.equal(storage.getItem('blank_seoul_follow_email'), null);
+
+  const timers = new Set<() => void>();
+  const requests: { email: string; artistSlug: string; action: string }[] = [];
+  const writes: string[] = [];
+  const table = {
+    upsert: ({ user_id, artist_slug }: { user_id: string; artist_slug: string }) => {
+      writes.push('follow:' + user_id + ':' + artist_slug);
+      return { error: null };
+    },
+    update: ({ status }: { status: string }) => {
+      assert.equal(status, 'unsubscribed');
+      return { eq: (_key: string, user: string) => ({ eq: (_slugKey: string, slug: string) => {
+        writes.push('unfollow:' + user + ':' + slug);
+        return { error: null };
+      } }) };
+    },
+  };
+  const follows = load('lib/followed-artists.ts', {
+    '@/lib/supabase/client': { createClient: () => ({ from: () => table }) },
+  }, {
+    window: { dispatchEvent() {} }, Event, localStorage: storage,
+    fetch: async (_path: string, request: RequestInit) => {
+      requests.push(JSON.parse(String(request.body)));
+      return Response.json({ success: true });
+    },
+    setTimeout: (callback: () => void) => { timers.add(callback); return callback; },
+    clearTimeout: (callback: () => void) => timers.delete(callback),
+  });
+  const flush = async () => {
+    for (const callback of timers) callback();
+    timers.clear();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  const user = { id: 'B', email: 'Buyer@Example.invalid' };
+  storage.setItem('blank_seoul_follow_email', 'stale@example.invalid');
+  follows.toggleFollowedArtist(' Guest ', 'Guest', null);
+  assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), '["guest"]');
+  assert.equal(timers.size, 0);
+
+  prepareAccountStorage(storage, user.id);
+  for (let i = 0; i < 3; i++) follows.toggleFollowedArtist(' Maker ', 'Maker', user);
+  assert.equal(timers.size, 1);
+  await flush();
+  follows.toggleFollowedArtist('maker', 'Maker', user);
+  await flush();
+  assert.deepEqual(writes, ['follow:B:maker', 'unfollow:B:maker']);
+  assert.deepEqual(requests.map(r => [r.email, r.artistSlug, r.action]), [
+    ['buyer@example.invalid', 'maker', 'follow'],
+    ['buyer@example.invalid', 'maker', 'unfollow'],
+  ]);
+  assert.equal(storage.getItem('blank_seoul_follow_email'), null);
+
+  follows.toggleFollowedArtist('delayed', 'Delayed', user);
+  prepareAccountStorage(storage, 'C');
+  await flush();
+  assert.equal(writes.length, 2);
+  assert.equal(requests.length, 2);
+  assert.equal(storage.getItem(ARTIST_FOLLOW_STORAGE_KEY), null);
+});
+
+test('approved review cache shares a successful empty list, excludes private fields and retries after errors', async () => {
+  let attempts = 0;
+  const query = {
+    select(fields: string) {
+      assert.equal(fields, 'id, customer_name, rating, title, body, photo_urls, submitted_at');
+      return this;
+    },
+    not(field: string, operator: string, value: null) {
+      assert.deepEqual([field, operator, value], ['rating', 'is', null]);
+      return this;
+    },
+    eq(key: string, value: string) { assert.equal(key, 'status'); assert.equal(value, 'approved'); return this; },
+    order(field: string, options: {ascending: boolean}) {
+      assert.equal(field, 'submitted_at'); assert.equal(options.ascending, false);
+      return this;
+    },
+    limit(count: number) { assert.equal(count, 50); return this; },
+    abortSignal(signal: AbortSignal) { assert.ok(signal instanceof AbortSignal); return this; },
+    async retry(enabled: boolean) {
+      assert.equal(enabled, false);
+      attempts++;
+      return attempts === 1 ? { error: new Error('database unavailable') } : { data: [] };
+    },
+  };
+  const { approvedReviews } = load('lib/approved-reviews.ts', {
+    '@/lib/supabase/admin': { supabaseAdmin: { from: () => query } },
+    'next/cache': { unstable_cache(fn: () => Promise<unknown>, _key: string[], options: { revalidate: number }) {
+      assert.equal(options.revalidate, 300);
+      let cached: unknown;
+      return async () => cached ??= await fn();
+    } },
+  });
+  const pending = approvedReviews();
+  assert.equal(pending, approvedReviews());
+  await assert.rejects(pending, /approved reviews/);
+  assert.equal(attempts, 1);
+  assert.equal((await approvedReviews()).totalCount, 0);
+  assert.equal((await approvedReviews()).averageRating, 0);
+  assert.equal(attempts, 2);
 });
