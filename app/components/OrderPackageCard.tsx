@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import ParcelTracking from "./ParcelTracking";
 import Link from "next/link";
 import Image from "next/image";
 import type { OrderPackage, OrderPackageItem } from "@/lib/shopify/admin";
@@ -57,7 +57,7 @@ export function PartialDeliveryNotice({
           Partial Delivery Notice
         </p>
         <p className={isDark ? "text-white/80 text-xs sm:text-sm" : "text-amber-900/90 text-xs sm:text-sm"}>
-          Your items from <strong>{deliveredNames}</strong> have arrived. See the latest status for{" "}
+          Korea Post marked the items from <strong>{deliveredNames}</strong> as delivered. See the latest status for{" "}
           <strong>{pendingNames}</strong> below.
         </p>
       </div>
@@ -71,17 +71,8 @@ export default function OrderPackageCard({
   totalPackages = 1,
   theme = "light",
 }: OrderPackageCardProps) {
-  const [copied, setCopied] = useState(false);
   const isDark = theme === "dark";
-
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const showParcels = Boolean(pkg.shipments?.length && (pkg.shipments.length > 1 || !pkg.tracking));
-  const isDelivered = pkg.wmsStatus === "delivered" || pkg.step >= 4;
+  const shipments = pkg.shipments || [];
   const cleanVendorName = pkg.vendor.replace(/^Atelier\s+/i, "");
   const avatarUrl = pkg.artistAvatar || "/assets/blank_seoul_symbol.png";
 
@@ -91,11 +82,11 @@ export default function OrderPackageCard({
         isDark
           ? "bg-white/[0.04] border border-white/10 hover:border-white/20 text-white"
           : "bg-white border border-gray-200/80 shadow-sm hover:border-gray-300 text-gray-900"
-      } p-5 sm:p-6 mb-4 last:mb-0`}
+      } p-3 min-[375px]:p-5 sm:p-6 mb-4 last:mb-0`}
     >
       {/* Studio / Package Header */}
       <div className={`flex flex-wrap items-center justify-between gap-3 pb-4 border-b ${isDark ? "border-white/10" : "border-gray-100"}`}>
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5 [overflow-wrap:anywhere]">
           {pkg.profileSlug ? (
             <>
               {/* Circular Artist Profile Avatar */}
@@ -134,7 +125,7 @@ export default function OrderPackageCard({
                 </div>
               </Link>
 
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Link
                   prefetch={false}
                   href={`/artists/${pkg.profileSlug}`}
@@ -241,83 +232,7 @@ export default function OrderPackageCard({
         <OrderStatusBar step={pkg.step} theme={theme} />
       </div>
 
-      {/* Tracking / Delivery Footer */}
-      {showParcels && (
-        <section aria-label="Shipment tracking" className="mt-4 space-y-3 border-t border-current/10 pt-4 text-sm">
-          {pkg.shipments?.map((parcel, index) => (
-            <div key={parcel.number + index} className="flex flex-wrap justify-between gap-2">
-              <span>Parcel {index + 1} · {parcel.quantity} {parcel.quantity === 1 ? "item" : "items"} · {parcel.delivered ? "Delivered" : "Shipped"}</span>
-              {parcel.url ? <a className="underline break-all" href={parcel.url} target="_blank" rel="noopener noreferrer">{parcel.company} · {parcel.number}</a> : <span>{parcel.number}</span>}
-            </div>
-          ))}
-          {!!pkg.remainingQuantity && <p>{pkg.remainingQuantity} {pkg.remainingQuantity === 1 ? "item" : "items"} awaiting shipment</p>}
-        </section>
-      )}
-      {!showParcels && (pkg.tracking || isDelivered) && (
-        <div
-          className={`mt-4 pt-4 border-t flex flex-wrap items-center justify-between gap-3 ${
-            isDark ? "border-white/10" : "border-gray-100"
-          }`}
-        >
-          {/* Delivered state */}
-          {isDelivered ? (
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-500">
-              <svg className="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-              </svg>
-              <span>
-                Delivered{pkg.deliveredAt ? ` on ${new Date(pkg.deliveredAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : " safely to recipient"}
-              </span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-stone-400">Carrier:</span>
-              <span className={`text-xs font-semibold ${isDark ? "text-white/80" : "text-gray-700"}`}>
-                {pkg.tracking?.company || "Korea Post EMS"}
-              </span>
-            </div>
-          )}
-
-          {/* Tracking Number & Action Button */}
-          {pkg.tracking?.number && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  if (pkg.tracking?.number) {
-                    handleCopy(pkg.tracking.number);
-                  }
-                }}
-                title="Copy tracking number"
-                className={`text-xs font-mono font-medium px-2.5 py-1 rounded-lg border transition-colors flex items-center gap-1.5 ${
-                  isDark
-                    ? "bg-white/5 border-white/10 hover:bg-white/10 text-white/80"
-                    : "bg-gray-50 border-gray-200 hover:bg-gray-100 text-gray-700"
-                }`}
-              >
-                <span>{pkg.tracking.number}</span>
-                {copied ? (
-                  <span className="text-emerald-400 text-[11px] font-semibold">✓ Copied</span>
-                ) : (
-                  <svg className="w-3.5 h-3.5 opacity-60 hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                )}
-              </button>
-
-              {pkg.tracking.url && (
-                <a
-                  href={pkg.tracking.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold px-3 py-1 rounded-lg transition-all shadow-sm bg-[#C77B4A] hover:bg-[#b56b3c] text-white flex items-center gap-1"
-                >
-                  Track Package ↗
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      <ParcelTracking parcels={shipments} remaining={pkg.remainingQuantity} />
     </div>
   );
 }

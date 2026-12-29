@@ -7,6 +7,10 @@ interface OrderState {
 
 export type CancellationResult = { status: "pending" } | { status: "cancelled"; refundAmount?: string; refundCurrency?: string };
 
+export function canShowShipping(order: Pick<OrderState, "cancelledAt" | "financialStatus">) {
+  return !order.cancelledAt && !["REFUNDED", "VOIDED"].includes(order.financialStatus);
+}
+
 export function orderStatus(order: OrderState, result?: CancellationResult) {
   if (order.cancelledAt || result?.status === "cancelled") return "Cancelled";
   if (order.cancellationPending || result?.status === "pending") return "Cancellation pending";

@@ -1,24 +1,22 @@
 "use client";
 
+import { ORDER_STEPS as STEPS } from "@/lib/orders/status";
+
 interface OrderStatusBarProps {
-  step: number; // 0 = Ordered, 1 = Preparing, 2 = Packaging, 3 = In Transit, 4 = Delivered
+  step: number;
   theme?: "dark" | "light";
 }
 
-const STEPS = [
-  { label: "Ordered" },
-  { label: "Preparing" },
-  { label: "Packaging" },
-  { label: "In Transit" },
-  { label: "Delivered" },
-];
-
 export default function OrderStatusBar({ step, theme = "dark" }: OrderStatusBarProps) {
-  const isDelivered = step >= STEPS.length - 1;
+  const last = STEPS.length - 1;
+  const isDelivered = step >= last;
   const isDark = theme === "dark";
 
   return (
-    <div className="w-full py-2">
+    <div className="@container w-full py-2">
+      <p aria-hidden="true" className="mb-2 text-xs font-medium @min-[18rem]:hidden">
+        {STEPS[step]?.label} · Step {step + 1} of {STEPS.length}
+      </p>
       <div className="flex items-center justify-between relative">
         {/* Track Container (aligned from center of first step to center of last step) */}
         <div className="absolute top-3 left-[10%] right-[10%] h-[2px] pointer-events-none">
@@ -31,7 +29,7 @@ export default function OrderStatusBar({ step, theme = "dark" }: OrderStatusBarP
                 ? "bg-emerald-500"
                 : "bg-gradient-to-r from-[#C77B4A] to-[#E07A5F]"
             }`}
-            style={{ width: `${(Math.min(Math.max(step, 0), 4) / 4) * 100}%` }}
+            style={{ width: `${(Math.min(Math.max(step, 0), last) / last) * 100}%` }}
           />
         </div>
 
@@ -41,7 +39,7 @@ export default function OrderStatusBar({ step, theme = "dark" }: OrderStatusBarP
           const isCurrent = i === step && !isDelivered;
 
           return (
-            <div key={item.label} className="relative flex flex-col items-center z-10 flex-1">
+            <div key={item.label} aria-current={i === step ? "step" : undefined} className="relative flex min-w-0 flex-col items-center z-10 flex-1" >
               {/* Node Circle */}
               <div
                 className={`w-6 h-6 rounded-full flex items-center justify-center transition-all duration-300 ${
@@ -85,7 +83,7 @@ export default function OrderStatusBar({ step, theme = "dark" }: OrderStatusBarP
 
               {/* Step Label */}
               <span
-                className={`text-[10px] sm:text-xs mt-2 font-medium whitespace-nowrap text-center leading-none transition-colors duration-200 ${
+                className={`sr-only @min-[18rem]:not-sr-only text-[10px] sm:text-xs mt-2 font-medium text-center leading-none transition-colors duration-200 ${
                   isCurrent
                     ? isDark
                       ? "text-[#E07A5F] font-bold"

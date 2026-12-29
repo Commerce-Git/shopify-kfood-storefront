@@ -48,7 +48,7 @@ test('maker groups require actual full shipment and never borrow another maker t
   let groups=split(base);assert.equal(groups[0].wmsStatus,'shipped');assert.equal(groups[1].wmsStatus,'placed');assert.equal(groups[1].tracking,null);
   groups=split({...base,lineItems:[item(1,'one',2)]});assert.equal(groups[0].wmsStatus,'packaging');assert.equal(groups[0].tracking,null);
   groups=split({...base,fulfillments:[shipment(1,1,'cancelled')]});assert.equal(groups[0].wmsStatus,'packaging');
-  groups=split({...base,fulfillments:[{...shipment(1),shipment_status:'delivered'}]});assert.equal(groups[0].wmsStatus,'delivered');assert.equal(groups[1].wmsStatus,'placed');
+  groups=split({...base,fulfillments:[{...shipment(1),shipment_status:'delivered'}]});assert.equal(groups[0].wmsStatus,'shipped');assert.equal(groups[1].wmsStatus,'placed');
 });
 test('partial, separate and combined dispatch assign tracking to the fulfilled maker lines', () => {
   const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
@@ -93,8 +93,8 @@ test('incomplete quantities, cancelled shipments and unassigned order tracking d
     assert.equal(b.tracking, null);
   }
   const [legacy] = split({ ...base, lineItems: [item(1)], fulfillments: [] });
-  assert.equal(legacy.wmsStatus, 'delivered');
-  assert.equal(legacy.tracking.number, 'legacy');
+  assert.equal(legacy.wmsStatus, 'placed');
+  assert.equal(legacy.tracking, null);
 });
 test('login only syncs locally followed studios confirmed by the DB, preserving unavailable entries', async () => {
   const key = ARTIST_FOLLOW_STORAGE_KEY;
@@ -227,9 +227,10 @@ const rawOrder=(id:number,email='buyer@example.com')=>({id,email,admin_graphql_a
 test('order history follows pages, verifies each email, and deduplicates returned orders',async()=>{
   const calls:string[]=[];const api=adminClient(async(url,init)=>{calls.push(url);assert.equal(init.cache,'no-store');assert.equal(init.redirect,'error');assert.ok(init.signal);
     if(url.includes('oauth'))return Response.json({access_token:'fake',expires_in:86400});
-    if(url.includes('page_info='))return Response.json({orders:[rawOrder(1),rawOrder(21)]});
+    if(url.includes('page_info='))return Response.json({orders:[rawOrder(1),{ ...rawOrder(21), order_status_url: 'https://test.invalid/private-status' }]});
     return Response.json({orders:[rawOrder(1),rawOrder(2,'someone-else@example.com')]},{headers:{link:'<https://test.myshopify.com/admin/api/2026-10/orders.json?page_info=next>; rel="next"'}});
   });const orders=await api.getOrdersByEmail('Buyer@example.com');assert.equal(orders.length,2);assert.equal(orders[1].name,'#21');assert.equal(calls.length,3);
+  assert.doesNotMatch(JSON.stringify(orders), /private-status|order_status_url|statusUrl/);
 });
 test('pagination cannot forward admin credentials to another host and query errors do not become empty results',async()=>{
   const api=adminClient(async(url)=>url.includes('oauth')?Response.json({access_token:'fake',expires_in:86400}):url.includes('graphql')?Response.json({errors:[{message:'failure'}]}):Response.json({orders:[]},{headers:{link:'<https://attacker.invalid/orders>; rel="next"'}}));
@@ -633,4 +634,122 @@ test('a one-shot Shopify mutation does not replay on HTTP 429 or GraphQL throttl
     await assert.rejects(api.adminGraphQL('mutation CustomerCancel', {}, 1));
     assert.equal(calls, 1);
   }
+});
+
+test('Shopify HTTP errors expose the status without forwarding the response body', async () => {
+  const api = adminClient(async url => url.includes('oauth')
+    ? Response.json({ access_token: 'fake', expires_in: 86400 })
+    : new Response('private@example.invalid', { status: 502 }));
+  await assert.rejects(api.adminGraphQL('query Test'), { message: '[Admin GraphQL] HTTP 502' });
+});
+
+test('buyer delivery follows individual physical units, even with the same SKU in separate parcels', () => {
+  const {buyerDelivery}=load('lib/shopify/order-utils.ts',artists);
+  const orderId='gid://shopify/Order/9';
+  const carrier = (id:number)=>({...shipment(id),tracking_company:'Korea Post',tracking_number:'LK00000000'+id+'KR',
+    line_items:[{id:31,variant_id:1,quantity:1}]});
+  const observed = (id:number,status:string)=>({orderId,fulfillmentId:'gid://shopify/Fulfillment/'+id,
+    number:carrier(id).tracking_number,status,lines:{'gid://shopify/LineItem/31':1},deliveredAt:null,
+    deliveredOn:status==='delivered'?'2026-12-20':null});
+  const order = {id:orderId,lineItems:{edges:[{...item(1,'A',2),lineItemId:31}]},
+    fulfillmentStatus:'FULFILLED',fulfillments:[carrier(1),carrier(2)]};
+  const progress = (rows:unknown[])=>({preparation:new Map(),shipments:new Map([[orderId,rows]])});
+  const first=observed(1,'delivered'),second=observed(2,'delivered');
+  for(const status of ['in_transit','exception','returned']){
+    const result = buyerDelivery(order,progress([first,observed(2,status)]));
+    assert.equal(result.wmsStatus,'shipped');
+    assert.equal(result.tracking,null);
+    assert.equal(result.deliveredAt,null);
+    const [a,b]=result.packages[0].shipments;
+    assert.equal(a.status,'delivered');assert.equal(b.status,status);
+    assert.equal(a.url,'https://ems.epost.go.kr/front.Tracking01Eng.postal');
+    assert.equal(a.items[0].quantity,1);
+    assert.equal(a.deliveredOn,'2026-12-20');
+  }
+  const all=buyerDelivery(order,progress([second,first]));
+  assert.equal(all.wmsStatus,'delivered');
+  assert.equal(all.deliveredAt,null);
+  assert.equal(all.packages[0].step,4);
+  const duplicate = { ...second, fulfillmentId: 'gid://shopify/Fulfillment/9', number: ' ' + second.number.toLowerCase() };
+  const ambiguous = buyerDelivery(order, progress([first, second, duplicate]));
+  assert.equal(ambiguous.packages[0].remainingQuantity, 1);
+  for(const invalid of [{...second,number:'LK111111111KR'},{...second,orderId:'gid://shopify/Order/8'},
+    {...second,fulfillmentId:'gid://shopify/Fulfillment/999'},{...second,lines:{'gid://shopify/LineItem/31':2}},
+    {...second,lines:{'gid://shopify/LineItem/32':1}}]){
+    const result=buyerDelivery(order,progress([first,invalid]));
+    assert.equal(result.packages[0].remainingQuantity,1);
+    assert.equal(result.packages[0].shipments.length,1);
+    assert.notEqual(result.wmsStatus,'delivered');
+  }
+  for(const override of [{cancelledAt:'2026-12-02'},{financialStatus:'REFUNDED'},{financialStatus:'VOIDED'}])
+    assert.equal(buyerDelivery({...order,...override},progress([first,second])).packages.length,0);
+  const replaced={...order,fulfillments:[carrier(1),{...carrier(2),status:'cancelled'}]};
+  assert.equal(buyerDelivery(replaced,progress([first,second])).packages[0].remainingQuantity,1);
+  const reduced={...replaced,lineItems:{edges:[{...order.lineItems.edges[0],remainingUnits:1}]}};
+  assert.equal(buyerDelivery(reduced,progress([first,second])).wmsStatus,'delivered');
+  const offline = buyerDelivery(order,{preparation:new Map(),shipments:new Map()});
+  assert.equal(offline.wmsStatus,'shipped');
+  assert.equal(offline.deliveredAt,null);
+  assert.ok(offline.packages[0].shipments.every((p:{status:string})=>p.status==='dispatched'));
+  assert.equal(offline.packages[0].shipments.length,2);
+});
+
+test('a label cannot represent two fulfillments or forward an arbitrary carrier URL', () => {
+  const {trackingPage,matchedShipments}=load('lib/orders/shipments.ts');
+  const a={...shipment(1),tracking_number:'LK000000001KR'};
+  assert.equal(matchedShipments('o',[a,{...a,id:2}]).size,0);
+  const multi={...shipment(2),tracking_numbers:['T2',a.tracking_number]};
+  assert.equal(matchedShipments('o',[a,multi]).size,0);
+  assert.equal(matchedShipments('o',[a,{...multi,status:'pending'}]).size,0);
+  assert.equal(matchedShipments('o',[a,{...multi,status:'cancelled'}]).size,1);
+  assert.equal(matchedShipments('o',[{...a,tracking_numbers:[a.tracking_number]}]).size,1);
+  assert.equal(matchedShipments('o',[a,{...shipment(2),tracking_number:' '+a.tracking_number.toLowerCase()}]).size,0);
+  assert.equal(matchedShipments('o',[a,{...a,tracking_number:'LK000000999KR'}]).size,0);
+  assert.equal(matchedShipments('o',[{...a,admin_graphql_api_id:'gid://shopify/Fulfillment/2'}]).size,0);
+  assert.equal(matchedShipments('o',[{...a,tracking_numbers:[a.tracking_number,'LK000000002KR']}]).size,0);
+  assert.equal(trackingPage('https://untrusted.invalid','Korea Post'),null);
+  assert.equal(trackingPage('invalid','USPS'),null);
+  assert.equal(trackingPage('LK000000001KR','Korea Post'),'https://ems.epost.go.kr/front.Tracking01Eng.postal');
+});
+
+test('order progress batches the buyer RPC and never looks up cancelled orders or external carriers',async()=>{
+  const calls:string[][]=[];
+  const mockDb={
+    from(table:string) {
+      assert.equal(table,'artist_orders');
+      const q={select:()=>q,in:()=>q,order:()=>q,range:()=>q,returns:()=>({data:[
+        {shopify_order_id:'unrelated',artist_name:'Maker',status:'confirmed'},
+      ],error:null})};
+      return q;
+    },
+    rpc(name:string,{p_ids:ids}:{p_ids:string[]}) {
+      assert.equal(name,'buyer_shipments');calls.push(ids);
+      return {data:[{orderId:ids[0]},{orderId:'unrelated'}, ...(ids[0] === '100' ? [{orderId:'0'}] : [])],error:null};
+    },
+  };
+  const {getOrderProgress}=load('lib/orders/enrichment.ts',{...artists,'@/lib/artist-directory':{artistDirectory:()=>null},'@/lib/supabase/admin':{supabaseAdmin:mockDb}});
+  const progress=await getOrderProgress([...Array.from({length:101},(_,i)=>({id:String(i)})),{id:'cancelled',cancelledAt:'x'}]);
+  assert.deepEqual(calls.map(ids=>ids.length),[100,1]);
+  assert.equal(progress.shipments.size,101);
+  assert.equal(progress.shipments.has('unrelated'),false);
+  assert.equal(progress.preparation.has('unrelated'),false);
+  assert.equal(progress.shipments.get('0').length,1);
+});
+
+test('an entirely closed order history does not load maker profiles or shipment data', async () => {
+  let reads = 0;
+  const read = () => { reads++; return null; };
+  const { getOrderProgress } = load('lib/orders/enrichment.ts', {
+    ...artists,
+    '@/lib/artist-directory': { artistDirectory: read },
+    '@/lib/supabase/admin': { supabaseAdmin: { from: read, rpc: read } },
+  });
+  const progress = await getOrderProgress([
+    { id: 'a', cancelledAt: '2026-12-25' },
+    { id: 'b', financialStatus: 'REFUNDED', cancellationPending: true },
+    { id: 'c', financialStatus: 'VOIDED' },
+  ]);
+  assert.equal(reads, 0);
+  assert.equal(progress.shipments.size, 0);
+  assert.equal(progress.directory, null);
 });

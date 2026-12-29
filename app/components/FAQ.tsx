@@ -5,7 +5,7 @@ import Link from "next/link";
 import SupportTrigger from "./SupportTrigger";
 import { cancellationTerms, useCancellationHours } from "@/lib/orders/useCancellationHours";
 import { BUSINESS } from "@/lib/config/business";
-import { CHECKOUT_COST_NOTICE, REFUND_TIMING_NOTICE } from "@/lib/config/customer-service";
+import { CHECKOUT_COST_NOTICE, REFUND_TIMING_NOTICE, US_TRANSIT_ESTIMATE } from "@/lib/config/customer-service";
 
 type FAQCategory = "all" | "shipping" | "guarantee" | "crafts" | "orders";
 
@@ -33,9 +33,9 @@ const getFaqItems = (hours: number | null): FAQItem[] => [
     category: "shipping",
     question: "How long does shipping take and how much does it cost?",
     answer:
-      "We provide complimentary tracked shipping store-wide on all orders! Every piece is dispatched directly from Korea via Korea Post EMS / USPS Priority. Typical delivery time to the United States is 7–14 business days. You will receive an official tracking number as soon as your package leaves our Korea facility.",
+      `We ship from South Korea via Korea Post K-Packet with free tracked shipping. For the United States, allow an estimated ${US_TRANSIT_ESTIMATE}. Preparation time varies by item. Customs and local delivery can affect timing. Each parcel has its own tracking number.`,
     actionButton: {
-      label: "Track Your Order Live →",
+      label: "Track Your Order →",
       href: "/order-lookup",
     },
   },
@@ -83,7 +83,7 @@ const getFaqItems = (hours: number | null): FAQItem[] => [
     category: "crafts",
     question: "Are all products Made in Korea?",
     answer:
-      "Absolutely. Every product on Blank Seoul is authentically designed and manufactured in South Korea. We partner exclusively with verified domestic studios, independent designers, and certified makers across Korea (including Barneulkkot Lalabi, Miyu, Kkamagwi, and Sosimhan Gomson). We strictly guarantee authentic South Korean origin with physical inspection at our central Korea hub before international dispatch.",
+      "Yes. We work with makers, brands and manufacturers in South Korea. Our products are made in Korea and shipped from Korea.",
     actionButton: {
       label: "Meet Verified Korean Studios →",
       href: "/artists",
@@ -138,7 +138,7 @@ export default function FAQ({ showAll = false }: { showAll?: boolean }) {
               Got <span className="text-[#C25E38]">Questions?</span>
             </h2>
             <p className="text-sm sm:text-base text-text-muted">
-              Everything you need to know about our Made in Korea curation, 7–14 day tracked air dispatch, and our 30-Day Guarantee.
+              Learn about our Korean-made products, international shipping and 30-Day Guarantee.
             </p>
           </div>
         )}

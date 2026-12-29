@@ -10,7 +10,7 @@
 
 **현재 결론:** 구매자·작가·물류·운영자 흐름은 [기능 지도](FEATURE_MAP.md)에 정리했다. 입점과 상품 승인, 공개 프로필과 정산 정보 등 책임을 구분할 기준이 필요하다. 기존 거래·물류·복구 결함은 해당 기능의 개선 항목으로 유지한다. 운영 DB·배포 설정과 20,000명 동시 이용은 미검증이며 출시·대규모 운영 적합 판정을 내리지 않는다.
 
-**2026-09-27 현재 물류 설계 작업:** [작가·물류 기본 설계](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md)에 역할별 정상 흐름과 화면 구성안을 작성했다. 다음은 기존 기능 비교와 동일 상품 배정 기준 구체화다. 예외 처리는 이후 단계에 붙이며 이번 작업은 코드 구현·운영 검증을 포함하지 않는다. 운영 정책과 설계 제안은 [목표 문서 §4.3 및 D018/D019](PROJECT_DIRECTION.md)를 따른다.
+**작가 포장과 배송 상태** · [입고·소포 출고](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#warehouse-outbound-packing-policy) · [첫 K-Packet 발송 시 대조](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking) · [구매자 주문 화면](../technical/integration-review.md#delivery-evidence-20261229) · [공통 데이터 계약](DATA_AND_FLOWS.md#4-작가-발송에서-고객-배송까지). 아래 날짜별 기록에 남은 이전 출고 경로와 외부 서비스 설정은 당시 검증 자료다.
 
 ## 작업 시작 시 확인할 기준
 
@@ -94,7 +94,7 @@
 
 **테스트 주문·출고·정산 확인:** 사용자 출고 및 정산 화면 시험 완료 보고와 #1009 원화 매입가 복구는 [Admin §3.15](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#315-정산-대기-누락과-가상-주문의-원화-매입가-복구-2026-10-06)를 따른다. 실제 해외 통관·전체 예외 검증 완료로 확대하지 않는다.
 
-**현재 #1007 우체국 결과 반영 복구 완료:** TEST의 `ems_history.shopify_id` 고유 인덱스 누락으로 이미 발급된 송장이 접수 원장에만 보존되던 문제를 확인했다. 후속 사용자 진행 승인으로 백업 후 인덱스·기존 응답 연결 SQL을 TEST에 적용했다. 실제 물류 로그인 조회에서 #1007 `ready`→`submitted`, 원래 송장 `ML100441650KR`/상품 2개 확인, 배송 이력 1개·입고 사실 보존·QA 세션 폐기. 로컬 3개 시험·타입·시험 린트 증거와 SQL 실행 기록은 [Admin §3.14](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#314-주문-1007-우체국-성공-후-접수-완료-미표시-2026-10-06)을 따른다. 후속 사용자 출고 시험 완료 보고는 위 현재 방향과 Admin 근거에 기록했다. 에이전트의 우체국 재접수·취소·운영 DB·배포 변경 없음.
+**이전 접수 경로의 #1007 복구 기록** TEST의 `ems_history.shopify_id` 고유 인덱스 누락으로 이미 발급된 송장이 접수 원장에만 보존되던 문제를 확인했다. 후속 사용자 진행 승인으로 백업 후 인덱스·기존 응답 연결 SQL을 TEST에 적용했다. 실제 물류 로그인 조회에서 #1007 `ready`→`submitted`, 원래 송장 `ML100441650KR`/상품 2개 확인, 배송 이력 1개·입고 사실 보존·QA 세션 폐기. 로컬 3개 시험·타입·시험 린트 증거와 SQL 실행 기록은 [Admin §3.14](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#314-주문-1007-우체국-성공-후-접수-완료-미표시-2026-10-06)을 따른다. 후속 사용자 출고 시험 완료 보고는 위 현재 방향과 Admin 근거에 기록했다. 에이전트의 우체국 재접수·취소·운영 DB·배포 변경 없음.
 
 **현재 테스트 입고 대기 복구:** `PNC-DEV` 로그인과 상품/주문/전표의 `PNC` 배정 불일치를 확인했다. 후속 진행 승인으로 TEST DB 기본 물류 설정·기존 상품 3개·발송 항목 6개·전표를 정정하고, 신규 상품·가상 주문·웹훅에 공통 배정/업체 존재 검증을 구현했다. 실제 물류 로그인 조회와 입고 계산에서 전표 1개·주문 3개·총 6개 대기 확인, 관련 40개 시험·타입·신규 파일 린트 통과. 테스트 전용 SQL·실행 기록과 범위는 [Admin §3.13](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#313-테스트-물류-포털의-입고-대기-누락--업체-id-불일치-2026-10-06)을 따른다. 사용자 화면 확인·push·배포는 남았으며 운영 DB·입고·외부 발송은 변경하지 않았다.
 
@@ -190,6 +190,7 @@
 | [목표·운영 원칙](PROJECT_DIRECTION.md) | 사용자가 결정한 정책과 R01–R12 요구사항 |
 | [개발·운영 환경과 배포](../environment-isolation.md) | 어드민·홈페이지·Supabase·Shopify 연결과 코드 외에 별도 반영할 변경 사항 |
 | [상품 주소와 Shopify 연결](../../../blank-seoul-admin/doc/interface-contract.md#3-상품-주소와-shopify-연결) · [상품 사이트맵](../technical/cache-architecture.md#상품-사이트맵) | 상품 식별, 국가별 공개 주소, 검색용 목록과 캐시 |
+| [상품 리뷰 운영 검토안](../review/PRODUCT_REVIEWS.md) | 현재 주문 후기의 한계, 상품별 작성 자격·집계, 작가와 본사의 처리 권한 및 출시 전 검증 |
 | [분석 계획](PLATFORM_ANALYSIS_PLAN.md) | 분석 범위·절차·판정 기준 |
 | [작가·물류 기본 설계](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md) | 작가/물류/시스템 역할, 정상 흐름, 화면 구성, 후속 예외 설계 |
 | [판매국·K-Packet 배송 검토](../../../blank-seoul-admin/doc/epost/country_shipping_guide.md) | 구매자의 추가 비용·통관 처리 없는 검토 기준, 요금과 향후 국가별 확인 항목. 현재는 기준 수립 단계 |

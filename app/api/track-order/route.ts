@@ -8,8 +8,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrdersByEmail, checkIsSubscribed } from "@/lib/shopify/admin";
 import { getOrderProgress } from "@/lib/orders/enrichment";
-import { aggregateWmsStatus } from "@/lib/orders/status";
-import { splitOrderIntoVendorPackages } from "@/lib/shopify/order-utils";
+import { canShowShipping } from "@/lib/orders/orderStatus";
+import { buyerDelivery } from "@/lib/shopify/order-utils";
 
 import { createClient } from "@/lib/supabase/server";
 import { verifyOrderLookupEmail } from "@/lib/security/orderOwnership";
@@ -21,9 +21,14 @@ const RATE_WINDOW_MS = 60 * 1000; // 1 minute
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
+  // Fixed windows are inserted in expiry order. Do not retain past clients indefinitely.
+  for (const [key, window] of rateLimitMap) {
+    if (window.resetAt > now) break;
+    rateLimitMap.delete(key);
+  }
   const entry = rateLimitMap.get(ip);
 
-  if (!entry || now > entry.resetAt) {
+  if (!entry) {
     rateLimitMap.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return false;
   }
@@ -52,9 +57,6 @@ function maskEmail(email: string): string {
   return `${local[0]}***@${domain}`;
 }
 
-// Helper to aggregate multiple item statuses into a single order status (fallback logic)
-
-
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request);
 
@@ -67,10 +69,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    const body = await request.json();
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const body = await request.json().catch(() => null);
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
 
     if (!email || !isValidEmail(email)) {
       return NextResponse.json(
@@ -79,6 +79,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
     const ownership = verifyOrderLookupEmail(authError ? null : user, email);
     if (!ownership.ok) {
       return NextResponse.json({ error: ownership.error }, { status: ownership.status });
@@ -87,35 +89,16 @@ export async function POST(request: NextRequest) {
 
     const orders = await getOrdersByEmail(verifiedEmail);
 
-    // Filter out cancelled/refunded orders
-    const activeOrders = orders.filter(
-      (o) =>
-        !o.cancelledAt && o.financialStatus !== "REFUNDED" &&
-        o.financialStatus !== "VOIDED"
-    );
+    const activeOrders = orders.filter(canShowShipping);
 
-    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor, directory } = await getOrderProgress(activeOrders);
-
+    const progress = await getOrderProgress(activeOrders);
     const publicOrders = activeOrders.map((order) => {
-      const viewResult = viewStatusMap[order.id];
-      const wmsStatus = viewResult?.customer_status || aggregateWmsStatus(order.fulfillmentStatus, artistOrdersMap[order.id]);
-      const deliveredAt = viewResult?.delivered_at || null;
-      const itemCount = order.lineItems.edges.reduce((sum, { node }) => sum + node.quantity, 0);
+      const { packages, wmsStatus, deliveredAt, tracking } = buyerDelivery(order, progress);
+      const items = order.lineItems.edges.filter(edge => (edge.remainingUnits ?? edge.node.quantity) > 0);
+      const itemCount = items.reduce((sum, { node, remainingUnits }) => sum + (remainingUnits ?? node.quantity), 0);
       const formattedPrice = order.totalPrice?.amount
         ? parseFloat(order.totalPrice.amount).toFixed(2)
         : "0.00";
-
-      const packages = splitOrderIntoVendorPackages({
-        orderId: order.id,
-        directory,
-        lineItems: order.lineItems.edges,
-        artistStatusMap: artistStatusByOrderAndVendor[order.id] || {},
-        orderFulfillmentStatus: order.fulfillmentStatus,
-        orderWmsStatus: wmsStatus,
-        orderTracking: order.tracking,
-        fulfillments: order.fulfillments,
-        deliveredAt,
-      });
 
       return {
         id: order.id,
@@ -125,26 +108,20 @@ export async function POST(request: NextRequest) {
           day: "numeric",
           year: "numeric",
         }),
-        status: wmsStatus === "delivered" ? "delivered" : order.fulfillmentStatus === "FULFILLED" ? "shipped" : "preparing",
+        status: wmsStatus === "delivered" ? "delivered" : wmsStatus === "shipped" ? "shipped" : "preparing",
         fulfillmentStatus: order.fulfillmentStatus,
         wmsStatus,
         deliveredAt,
         itemCount,
         totalPrice: formattedPrice,
-        lineItems: order.lineItems.edges.map(({ node }) => ({
+        lineItems: items.map(({ node, remainingUnits }) => ({
           title: node.title,
-          quantity: node.quantity,
+          quantity: remainingUnits ?? node.quantity,
           vendor: node.vendor || "Blank Seoul",
           imageUrl: node.variant?.image?.url || null,
           altText: node.variant?.image?.altText || node.title,
         })),
-        tracking: order.tracking?.number
-          ? {
-              number: order.tracking.number,
-              carrier: order.tracking.company || "Korea Post EMS",
-              url: order.tracking.url,
-            }
-          : null,
+        tracking: tracking ? { number: tracking.number, carrier: tracking.company, url: tracking.url } : null,
         packages,
       };
     });
@@ -156,8 +133,8 @@ export async function POST(request: NextRequest) {
       isSubscribed,
       orders: publicOrders,
     }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (err) {
-    console.error("[Track Order API] Error:", err);
+  } catch {
+    console.error("[Track Order API] Order lookup failed");
     return NextResponse.json(
       { error: "Something went wrong. Please try again later." },
       { status: 500 }

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useMarket } from "./MarketProvider";
+import { US_TRANSIT_ESTIMATE } from "@/lib/config/customer-service";
 import type { ShopifyProduct } from "@/lib/shopify/types";
 import { getCategoryCareStandards, type CareBadgeVariant } from "@/lib/config/categoryMaster";
 
@@ -11,34 +13,12 @@ interface ProductTrustAccordionsProps {
   className?: string;
 }
 
-const emptySubscribe = () => () => {};
-
 const BADGE_STYLES: Record<CareBadgeVariant, string> = {
   emerald: "bg-emerald-50/90 text-emerald-800 border-emerald-200/80",
   amber: "bg-amber-50/90 text-amber-900 border-amber-200/80",
   indigo: "bg-[#F3EFEA] text-[#18181B] border-[#E8DFC8]",
   stone: "bg-[#FAF8F5] text-[#27272A] border-[#E8DFC8]",
 };
-
-function getDynamicDeliveryRange(): string {
-  try {
-    const now = new Date();
-    const startDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const endDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
-
-    const startMonth = startDate.toLocaleDateString("en-US", { month: "short" });
-    const startDay = startDate.getDate();
-    const endMonth = endDate.toLocaleDateString("en-US", { month: "short" });
-    const endDay = endDate.getDate();
-
-    if (startMonth === endMonth) {
-      return `${startMonth} ${startDay}–${endDay}`;
-    }
-    return `${startMonth} ${startDay} – ${endMonth} ${endDay}`;
-  } catch {
-    return "7–14 business days";
-  }
-}
 
 function extractMaterials(tags: string[] = []): string[] {
   const materials: string[] = [];
@@ -97,8 +77,7 @@ export default function ProductTrustAccordions({
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isShippingOpen, setIsShippingOpen] = useState(true); // Etsy standard: Default Open
   const [isReturnPopoverOpen, setIsReturnPopoverOpen] = useState(false); // Floating Popover state
-  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const deliveryRange = isClient ? getDynamicDeliveryRange() : "7–14 business days";
+  const { country } = useMarket();
 
   // Support post-purchase unboxing QR care card deep linking (#craft-care)
   const isCareHash = useSyncExternalStore(
@@ -262,15 +241,13 @@ export default function ProductTrustAccordions({
             aria-labelledby="shipping-policies-header"
             className="px-4 sm:px-5 pb-4 sm:pb-5 pt-1 text-xs text-[#3F3F46] space-y-3.5 border-t border-[#E8DFC8]/50 animate-fade-in"
           >
-            {/* 1. Dynamic Estimated Delivery Date */}
-            <div className="p-3.5 rounded-xl bg-white border border-[#E8DFC8]/70 flex items-center justify-between gap-3 shadow-2xs">
-              <div className="flex items-center gap-2.5">
-                <span className="text-base shrink-0">📅</span>
-                <div className="text-xs sm:text-sm font-bold text-[#18181B]">
-                  Order today to get by <span className="text-[#C25E38] underline decoration-[#C25E38]/40">{deliveryRange}</span>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8DFC8]/70 bg-white p-3.5 shadow-2xs">
+              <div className="min-w-0 flex-1 basis-48 text-xs leading-5 text-[#52525B]">
+                <p className="font-bold text-[#18181B]">{country === "US" ? "Estimated U.S. transit" : "International shipping"}</p>
+                <p>{country === "US" ? US_TRANSIT_ESTIMATE : "Transit time depends on your destination."}</p>
+                <p>Preparation time varies by item.</p>
               </div>
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60 shrink-0">
+              <span className="rounded-full border border-emerald-200/60 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
                 Free Shipping
               </span>
             </div>
@@ -280,15 +257,15 @@ export default function ProductTrustAccordions({
               <div className="flex items-start gap-2.5 text-xs">
                 <span className="text-sm shrink-0">✈️</span>
                 <div>
-                  <span className="font-bold text-[#18181B]">Tracked Delivery:</span>{" "}
-                  <span className="text-[#52525B]">Dispatched direct from Korea with end-to-end barcode tracking.</span>
+                  <strong className="block font-bold text-[#18181B]">Parcel tracking</strong>
+                  <span className="text-[#52525B]">Orders may arrive in separate parcels. Track each one with Korea Post.</span>
                 </div>
               </div>
 
               <div className="flex items-start gap-2.5 text-xs">
                 <span className="text-sm shrink-0">🇰🇷</span>
                 <div>
-                  <span className="font-bold text-[#18181B]">Ships From:</span>{" "}
+                  <span className="font-bold text-[#18181B]">Ships from</span>{" "}
                   <span className="text-[#52525B]">South Korea</span>
                 </div>
               </div>

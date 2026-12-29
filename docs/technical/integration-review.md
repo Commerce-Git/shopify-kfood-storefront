@@ -6,30 +6,36 @@
 
 ## 2026-12-29 · 물류 포털 출고와 구매자 배송 완료
 
-**물류 포털에서 출고한 소포에 대해 배송 완료 자동 반영을 보장할 수 없다.** 스토어프런트 `bdb3797`과 어드민 `99901174`에서 확인한 결과다. [주문 화면의 송장 조회 링크](../../lib/shopify/order-utils.ts)는 외부 조회 페이지를 연다. 그 링크를 표시해도 추적 서비스에 송장이 등록되지는 않는다.
+**구매자는 송장별 출고 수량과 마지막으로 확인한 상태를 본다.** 계정의 주문 상세와 [인증된 이메일로 찾는 주문 조회](../../app/order-lookup/page.tsx)는 모두 로그인이 필요하며 같은 [묶음 계산](../../lib/shopify/order-utils.ts)과 [소포 표시](../../app/components/ParcelTracking.tsx)를 쓴다. 구매자 요청은 우체국을 호출하지 않는다.
 
-| 단계 | 확인한 근거 |
+| 확인 순서 | 화면에 적용하는 근거 |
 | --- | --- |
-| 우체국 접수 | [물류 포털](../../../blank-seoul-admin/lib/3pl/epostService.ts)은 조기 출고를 막기 위해 `skipFulfillment=true`로 [공통 접수 함수](../../../blank-seoul-admin/lib/pipeline/modules/ems-submitter/index.ts)를 호출한다. 이때 [일괄 처리 경로](../../../blank-seoul-admin/lib/pipeline/shared/order-manager.ts)의 Shopify 출고와 17TRACK 등록이 함께 생략된다. |
-| 출고 확정 | [패킹 완료](../../../blank-seoul-admin/app/api/3pl/pack-complete/route.ts)와 [개별 소포 출고](../../../blank-seoul-admin/app/api/3pl/forward/route.ts)는 [Shopify 출고 함수](../../../blank-seoul-admin/lib/shopify/orders.ts)를 직접 호출한다. 두 경로에서 17TRACK 등록 호출을 찾지 못했다. 패킹 완료 코드와 Shopify 변환 코드를 로컬에서 실행하고 외부 호출과 DB를 모의로 대체했을 때 출고 성공, 내부 완료 요청 1회, 추적 등록 0회였다. |
-| 상태 수신 | [17TRACK 공식 안내](https://help.17track.net/hc/en-us/articles/30944262120729--Tracking-API-Quick-Guide)에 따르면 추적 번호를 등록해 상태를 구독한다. [Shopify 자동 배송 추적 목록](https://help.shopify.com/en/manual/fulfillment/fulfilling-orders/single-fulfillment#supported-tracking-carriers)에는 확인일 기준 Korea Post가 없다. Shopify에 송장을 저장한 사실만으로 수령을 판단하지 않는다. |
-| 수신 후 처리 | [배송 완료 알림 수신](../../../blank-seoul-admin/app/api/webhooks/17track/route.ts)과 [배송 기록 저장·Shopify 반영 재시도](../../../blank-seoul-admin/supabase/migrations/20261001_03_tracking_delivery_jobs.sql) 경로가 있다. [이전 모의 시험](../platform-analysis/VALIDATION.md)은 이 부분을 확인했다. 미등록 송장을 재처리 작업으로 처음 등록할 수는 없다. |
+| 주문 소유권 | [계정 주문](../../app/api/orders/route.ts)과 [주문 조회](../../app/api/track-order/route.ts)에서 로그인 이메일과 주문 소유자를 대조한 후 서버가 [준비·배송 정보](../../lib/orders/enrichment.ts)를 묶어 조회한다. 개인별 응답은 공유 캐시를 쓰지 않는다. |
+| 실제 출고 | Shopify에서 성공한 이행의 주문 행별 수량을 적용한다. 송장 발급이나 작가의 국내 발송만으로 고객 배송을 시작하지 않는다. 취소된 수량을 포함해 전체 완료를 앞당기지 않는다. |
+| 배달 근거 | [구매자용 조회 함수](../../../blank-seoul-admin/supabase/migrations/20261229_02_parcel_delivery.sql)의 `buyer_shipments` 결과를 [주문·이행 ID·단일 송장·품목별 수량](../../lib/orders/shipments.ts)으로 대조한다. 일치하는 소포에만 배달 완료, 미배달, 반송을 표시한다. 취소되지 않은 다른 이행의 보조 송장과 번호가 겹치면 제외한다. 배달일만 받으면 시간대 변환 없이 해당 날짜를 보여 준다. |
+| 분할과 장애 | 같은 작가의 여러 소포도 각각 표시한다. 남은 품목을 모두 출고하고 각 소포의 배달을 확인해야 전체를 완료한다. 조회에 성공했지만 증거가 없거나 중복된 소포는 진행 수량에서 제외한다. DB 조회 자체가 실패하면 Shopify에서 확인한 출고까지만 표시한다. |
 
-**개발 데이터 대조** · TEST DB의 송장 이력 13건 중 배송 완료 2건과 완료 작업 2건은 모두 [연동 시험용 데이터](../../../blank-seoul-admin/scripts/performance/seed-external-delivery-test.sql)였다. 패킹 완료 6건은 모두 대응하는 송장 이력이 운송 중이었고 배송 완료 작업은 0건이었다. 해당 6건의 개발 Shopify 출고 기록은 모두 테스트 주문이며 취소 상태였다. 실제로 도착한 소포가 6건 누락됐다는 의미는 없다.
+최초 조사에서 TEST의 배송 완료 2건은 모의 자료였다. 이후 [작가 포장과 물류 출고](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#warehouse-outbound-packing-policy)를 통합하고 TEST DB에서 입고부터 소포별 조회까지 확인했다. [배송 연동 방식과 실송장 검증 단계](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)는 어드민 서버에서 관리한다. 실발송 전이므로 국가별 최종 배달 확인과 운영 Shopify 반영은 미검증이다. 이 변경으로 리뷰 자격이나 작가 정산 기준을 바꾸지 않는다.
 
-**설정과 검증 한계** · 어드민 Preview·Production에 추적 설정 항목이 있고, 개발 Shopify 앱에 [배송 이벤트 기록 권한](https://shopify.dev/docs/api/admin-graphql/latest/mutations/fulfillmentEventCreate)이 있음을 확인했다. 인증 없는 수신 주소 GET은 Preview에서 Vercel 로그인으로 이동했고 Production에서는 200이었다. 이 조회로 공급자에 설정한 수신 주소나 실제 알림 도달 여부를 판정할 수 없다. 로컬 개발·운영 설정의 17TRACK 키가 같아 실송장 등록이나 콜백 변경은 하지 않았다. 운영 DB는 조회하지 않았다. 스토어프런트 5건, 어드민 9건의 관련 로컬 테스트가 통과했다.
+**구매 전 예상 기간** · [상품 배송 안내](../../app/components/ProductTrustAccordions.tsx)는 기존 FAQ의 [미국 출고 후 7~14영업일 예상](../../lib/config/customer-service.ts)을 미국에만 표시한다. 작가별 준비 기간과 통관 지연은 별도이며, 다른 국가의 예상일은 미확정이다. [검색용 상품 데이터](../../lib/shopify/productSchema.ts)에서도 근거가 없는 일괄 준비 기간과 배송일을 제외했다. [구매 시험](../../tests/browser/purchase.mjs)에서 국가별 상품 링크와 새로고침을 확인한다.
 
-**다음 검증** · 외부 추적 설정을 분리한 시험 환경에서 출고가 확정된 유효한 소포 한 건으로 등록 접수, 배송 완료 알림, 송장 이력, 개발 Shopify와 구매자 주문 화면을 차례로 대조한다. 재시도해도 중복 등록·중복 출고·재고 재차감이 없어야 한다. 두 소포 중 하나만 도착했을 때 나머지 품목까지 배송 완료로 표시되지 않는지도 확인한다. 이 검증 전에는 [상품 리뷰 작성 자격](../review/PRODUCT_REVIEWS.md)을 자동 배송 완료에만 의존시키지 않는다.
+### 2026-12-30 · 환불·결제 무효와 배송 표시
+
+[배송 표시 기준](../../lib/orders/orderStatus.ts)을 주문 목록·상세와 두 조회 API에서 공유한다. 전액 환불·결제 무효 주문에는 구매 내역과 재주문 기능을 유지하되 배송 단계를 표시하지 않는다. 이전에는 빈 소포 목록을 일반 주문으로 처리해 진행 단계가 다시 나타났다. 부분 환불은 남은 수량으로 배송을 계속 표시한다. 취소 요청만 접수된 주문에는 취소 확정 표시를 하지 않는다.
+
+주문이 모두 취소·전액 환불·결제 무효이면 배송용 작가 디렉터리와 소포·준비 상태 조회를 생략한다. 한 번에 요청한 주문 ID에 해당하는 행만 사용하고, 공백·대소문자만 다른 중복 송장도 제외한다. 구매자 화면이 사용하지 않는 Shopify 주문 상태 URL은 응답에서 제외했다. 주문 조회 입력 오류는 400으로 응답하며, 분당 5회 제한은 서버 인스턴스별로 적용한다.
+
+[단위 시험](../../tests/unit/account-orders.test.ts)과 [목록·상세 브라우저 시험](../../tests/browser/purchase.mjs)에서 수정 전 오류를 재현한 뒤 재검증했다. 전체 실행 범위와 배포 후 확인할 항목은 [개발 배포 검증 기록](../platform-analysis/VALIDATION.md#dev-release-20261230)에 둔다.
 
 <a id="kpacket-tracking-link"></a>
 
-### 2026-12-29 · 구매자용 우체국 조회 링크
+### 구매자용 우체국 조회 링크
 
-[소포 카드](../../app/components/OrderPackageCard.tsx)가 사용하는 [Korea Post 링크 생성 함수](../../lib/shopify/order-utils.ts)를 실행했다. Chrome에서 가상 번호 `LK000000000KR`로 생성한 `service.epost.go.kr/trace.RetrieveDomRcvTraceList.comm` 주소와 번호를 생략한 주소 모두 404였다. 일부 [주문 상세](../../app/account/orders/[id]/page.tsx)와 [비회원 조회](../../app/order-lookup/page.tsx)의 대체 화면은 17TRACK을 직접 열어 결과가 다를 수 있다.
+[우체국 영문 조회](https://ems.epost.go.kr/front.Tracking01Eng.postal)는 공식 국제우편 화면이다. 번호를 포함한 기존 주소는 실제 조회 양식이 열리는 것을 보장하지 않았다. 고객이 번호를 보고 복사한 후 공식 화면에 붙여넣도록 안내한다. 복사가 차단되면 직접 선택할 수 있다. 배송 상태를 자동 갱신한다고 약속하지 않는다.
 
-[우체국 공식 영문 조회](https://ems.epost.go.kr/front.Tracking01Eng.postal)는 200으로 열렸고 같은 가상 번호를 입력하자 해당 번호가 없다고 정상 안내했다. 국제우편 입력 양식의 동작을 확인한 시험이다. 실제 K-Packet 배송 이력과 송장번호 자동 입력 링크는 미검증이다.
+[단위 시험](../../tests/unit/account-orders.test.ts)과 [브라우저 시험](../../tests/browser/parcel-tracking.mjs)은 모의 주문으로 분할 배송, 일부 도착, 날짜 표시, 복사 실패와 권한 경계를 대조한다. 로컬 구매 시험에서 `node tests/browser/purchase.mjs --parcels`로 소포 화면만 확인할 수 있다. 실제 송장·수취인 정보는 사용하지 않는다.
 
-**제안** · 소포별 번호 복사와 영문 조회 화면을 함께 제공하고, 유효한 K-Packet으로 동작을 확인한 뒤 조회 경로를 통일한다. 구매자의 클릭 여부와 무관하게 [서버의 배송 완료 확인 방법](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)을 검증한다. 화면·API는 변경하지 않았다.
+2026-12-29에는 [어드민 배송 시험](../../../blank-seoul-admin/tests/sql/parcel-delivery.mjs)의 임시 PostgreSQL에서 우체국 XML과 Shopify 응답을 모의로 제공했다. 대기열에서 조회와 반영을 한 번씩 처리한 후 재실행 시 처리할 작업이 없었다. 이 DB의 `buyer_shipments` 결과를 [구매자 주문 계산](../../lib/shopify/order-utils.ts)에 그대로 전달하는 추가 시험에서 수량, 배달일, 우체국 링크를 확인했다. 주문 ID·송장번호·품목을 각각 바꾼 응답은 완료로 표시하지 않았다. 이 확인에는 운영 외부 호출, 실제 배송 시간 측정, 동시 사용자 부하 시험이 포함되지 않는다.
 
 <a id="checkout-integrity"></a>
 

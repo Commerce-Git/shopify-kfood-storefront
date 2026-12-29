@@ -1,5 +1,17 @@
 # 문의 알림의 연결 범위와 사용량 검토
 
+<a id="inquiry-realtime"></a>
+
+## 새 답변이 화면에 표시되는 방식 · 2026-12-29
+
+고객이 대화를 열거나 작가·관리자가 문의 화면을 사용하면 어드민이 접근 권한을 확인한 뒤 [짧은 연결 자격](../../../blank-seoul-admin/lib/inquiries/signalLease.ts)을 발급한다. 연결된 화면에는 변경 사실만 알린다. 답변 본문은 권한을 다시 확인하는 조회 API로 받는다.
+
+- [예전 실시간 설정](../environment-isolation.md#inquiry-kakao-settings)은 더 이상 연결 여부를 결정하지 않는다. 답변 이메일을 꺼도 문의창은 갱신된다.
+- [연결 요청](../../lib/inquiries/useInquirySignals.ts)이 `enabled: false`를 받으면 해당 화면은 정기 조회를 계속한다. 같은 구독에서 발급 요청을 반복하지 않으며, 고객이 대화를 닫고 다시 열면 다시 시도한다. HTTP 오류나 연결 끊김은 간격을 늘려 재시도한다.
+- 화면이 보이고 온라인일 때 [고객 조회](../../lib/inquiries/polling.ts)의 기본 간격은 열린 대화 10초, 닫힌 문의창의 미확인 건수 60초다. 요청이 몰리지 않도록 간격에 최대 20%를 더한다. [작가](../../../blank-seoul-admin/app/artist/dashboard/hooks/useArtistInquiries.ts)와 [관리자](../../../blank-seoul-admin/app/manage/inquiries/hooks/useAdminInquiries.ts)의 대체 조회 간격은 2분이다.
+
+[어드민 모의 시험](../../../blank-seoul-admin/tests/unit/inquiry-routes.test.ts)에서 예전 설정이 없거나 `false`, `true`여도 연결 자격을 발급했다. 공개 키가 없거나 DB가 발급을 거절하면 연결 정보 없이 `enabled: false`를 반환했다. [홈페이지 시험](../../tests/unit/inquiry-polling.test.ts)에서 연결 중 정기 조회가 멈추고 연결을 잃으면 다시 조회하는 동작을 확인했다. 이번 시험에서는 실제 문의를 생성하거나 외부로 메일을 보내지 않았다.
+
 ## 고객·운영자 사진 메시지
 
 고객은 첫 문의와 후속 메시지에 사진 한 장을 첨부할 수 있고, 운영자도 같은 대화에서 사진으로 답장할 수 있다. JPEG, PNG, WebP, GIF를 지원하며 장당 최대 3 MiB다. 설명을 입력하면 설명만 번역하고, 사진만 보내면 언어 감지와 번역 호출을 건너뛴다. 작성 중 선택한 파일은 전송 전 제거할 수 있다.
@@ -150,16 +162,16 @@ HTTP 조회가 감소해도 구독 갱신·연결·Broadcast·DB trigger 실행�
 
 ### 적용 순서
 
-1. **테스트 Supabase에 사용자가 직접** SQL 07 → 08 → 09를 실행한다. 기존 문의 테이블·관련 보안 마이그레이션이 있는 DB가 대상이다. 08은 Supabase의 `realtime.messages`, `realtime.topic()`, `realtime.send()`가 필요하다. 새 SQL은 과거 답변 메일을 소급 예약하지 않는다. 이전 조회시험 seed/cleanup은 알 수 없는 trigger를 차단하므로 새 trigger 적용 후 무작정 재실행하거나 가드를 제거하지 않는다.
-2. Admin과 Storefront 변경을 함께 커밋하고 사용자가 push해 Preview에 배포한다. 07 없이 새 API를 배포하면 RPC 부재로 조회·전송이 실패한다. 이전 프론트는 필수 `requestId`를 보내지 않으므로 양쪽 배포를 맞춘다. 프론트의 기존 `ADMIN_API_URL`/`NEXT_PUBLIC_ADMIN_API_URL`은 **테스트 Admin**을 가리켜야 한다.
-3. 먼저 Admin Preview에서 `INQUIRY_REALTIME_ENABLED=false`, `INQUIRY_EMAIL_ENABLED=false`로 조회·전송·읽음 동작을 확인한다. 기본값은 둘 다 false다. 보호된 Admin Preview로 프록시하는 경우 위의 서버 전용 `ADMIN_API_PROTECTION_BYPASS`가 필요하며, 고객 브라우저에 별도 비밀키를 넣지 않는다.
-4. `INQUIRY_REALTIME_ENABLED=true`를 Admin Preview에 설정하고 재배포한다. 고객 두 대화와 다른 작가 계정으로 채널 가입·새 답변 수신·권한 거절·숨김/복귀·오프라인 복구를 확인한다. 고객 메시지 본문은 기존 HTTP 경로로만 도착해야 한다. 설정을 false로 돌리면 새 구독 발급이 멈추고 기존 자격은 최대 5분 후 갱신되지 않는다.
+1. 최초 구축 시 테스트 DB에 기존 문의 테이블·보안 마이그레이션과 SQL 07 → 08 → 09의 적용 이력을 확인한다. 사용자가 미적용 SQL만 순서대로 실행한다. 08은 Supabase의 `realtime.messages`, `realtime.topic()`, `realtime.send()`가 필요하다. 기존 조회 시험의 seed/cleanup은 새 trigger가 있으면 중단되므로 보호 검사를 제거하지 않는다.
+2. 어드민과 홈페이지의 조회·전송 계약이 맞는지 확인한다. SQL 07의 RPC와 전송 시 `requestId`가 필요하다. 홈페이지 Preview의 [문의 프록시](../../app/api/inquiries/proxyHelper.ts)는 `NEXT_PUBLIC_ADMIN_API_URL`로 테스트 어드민을 가리킨다. 보호된 어드민 Preview에는 서버 전용 `ADMIN_API_PROTECTION_BYPASS`를 사용한다.
+3. 어드민 Preview의 `INQUIRY_EMAIL_ENABLED=false`를 유지하고 고객 두 대화와 다른 작가 계정으로 조회·전송·읽음·새 답변 수신·권한 거절을 확인한다. 고객 메시지 본문은 HTTP 경로로만 받아야 한다.
+4. 모의 시험에서 연결 발급 응답을 `enabled: false`로 바꿔 정기 조회로 답변이 표시되는지 확인한다. 정상 연결에서는 화면 숨김·복귀와 오프라인 후 재접속을 확인한다. [실시간 연결](#inquiry-realtime)만 시험하려고 환경변수를 변경하거나 재배포할 필요는 없다.
 5. 메일은 **시험 수신자가 있는 테스트 대화**에서만 별도로 켠다. Admin의 `STOREFRONT_URL`을 프론트 Preview로, `RESEND_API_KEY`와 `CRON_SECRET`을 해당 환경 값으로 설정한다. `INQUIRY_EMAIL_ENABLED=true` 후 `/api/cron/send-inquiry-emails`를 기존 스케줄러에서 1분 주기로 호출하도록 구성한다. 인증은 `Authorization: Bearer <CRON_SECRET>` 헤더이며 URL에 비밀값을 넣지 않는다. 이번 작업은 스케줄러나 Vercel Cron을 자동 등록하지 않았다.
 6. 읽은 답변은 발송 전 제외되는지, 연속 답변이 묶이는지, 실패 후 같은 작업이 재시도되는지 확인한다. 실제 이메일이 도착했는지까지 확인한 뒤 운영 적용을 판단한다.
 
 메일 작업은 실행당 최대 10건의 묶음, 작업 루프 30초와 개별 요청 제한을 사용한다. `SKIP LOCKED`/claim 식별자로 겹친 작업자와 오래된 완료 응답을 구분하고, 발송 본문/수신자를 고정한 채 동일 Resend idempotency key를 재사용한다. 최대 5회 또는 최초 시도 후 20시간을 넘긴 불명확한 작업은 `failed`로 남겨 수동 확인한다. [Resend는 키를 24시간 유지](https://resend.com/docs/dashboard/emails/idempotency-keys)하므로 그 이후 자동 재전송으로 중복을 만들지 않는다. 서버 중단 시 DB에 남은 작업을 다음 실행이 회수한다. 새 프로세스 내 `setTimeout`은 메일 예약 수단으로 사용하지 않는다.
 
-실제 발송 시작 후에는 `inquiry_email_outbox`의 `status`별 건수와 `failed` 작업을 확인한다. 테스트 대기 작업을 남긴 채 환경을 바꾸거나 발송을 켜지 않는다. 되돌릴 때는 먼저 두 기능 플래그를 끄며, 저장된 문의와 RPC를 임의로 삭제하지 않는다.
+실제 발송 시작 후에는 `inquiry_email_outbox`의 `status`별 건수와 `failed` 작업을 확인한다. 테스트 대기 작업을 남긴 채 환경을 바꾸거나 발송을 켜지 않는다. 발송을 중단하려면 먼저 메일 작업 호출을 멈춘다. 지속적으로 끄려면 어드민의 `INQUIRY_EMAIL_ENABLED=false`를 해당 환경에 반영한다. 저장된 문의와 RPC는 보존한다.
 
 ### 완료 증거와 남은 범위
 

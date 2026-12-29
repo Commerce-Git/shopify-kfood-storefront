@@ -1,3 +1,5 @@
+import { KOREA_POST_TRACKING } from "@/lib/orders/shipments";
+import { US_TRANSIT_ESTIMATE } from "@/lib/config/customer-service";
 import type { Metadata } from "next";
 import { BUSINESS } from "@/lib/config/business";
 
@@ -32,8 +34,8 @@ export default function ShippingPolicyPage() {
           <div className="flex items-start gap-2 bg-white/80 p-2.5 rounded-xl border border-[#E8DFC8]/60">
             <span className="text-base shrink-0">✈️</span>
             <div>
-              <strong className="block text-[#18181B] font-bold">Transit Time</strong>
-              <span>7–14 business days (Tracked Air Express)</span>
+              <strong className="block text-[#18181B] font-bold">Estimated U.S. transit</strong>
+              <span>{US_TRANSIT_ESTIMATE}</span>
             </div>
           </div>
           <div className="flex items-start gap-2 bg-white/80 p-2.5 rounded-xl border border-[#E8DFC8]/60">
@@ -55,18 +57,9 @@ export default function ShippingPolicyPage() {
 
       <h2>1. Shipping Origin & Korean Products</h2>
       <p>
-        All orders are dispatched directly from our international fulfillment hub in South Korea. We partner with reputable national and international carriers, including Korea Post EMS, USPS Priority, and DHL Express, to provide end-to-end barcode tracked international postal and express courier services:
+        We ship Korean-made products from South Korea via Korea Post K-Packet.
+        Your order may arrive in separate parcels. Each parcel has its own tracking number.
       </p>
-      <ul>
-        <li>
-          <strong>Korea Post K-Packet (Tracked International Airmail):</strong> Fast, reliable airmail service
-          with end-to-end barcode tracking for accessories, textiles, and lifestyle goods.
-        </li>
-        <li>
-          <strong>Korea Post EMS (Express Mail Service):</strong> Expedited courier priority service for
-          larger parcels and high-value products.
-        </li>
-      </ul>
 
       <h2>2. Shipping Destinations</h2>
       <p>
@@ -89,29 +82,17 @@ export default function ShippingPolicyPage() {
       <h2>3. Order Preparation & Quality Inspection</h2>
       <p>
         Each order features Korean-manufactured products from our makers and brands.
-        Every piece undergoes careful quality inspection and secure protective packaging in Korea before dispatch.
-        Orders are typically processed and handed over to the carrier within <strong>1–2 business days</strong>.
-        Once dispatched, you will automatically receive a shipping confirmation email containing your active tracking number.
+        Makers pack each item for international shipping. Our team checks the parcels before dispatch.
+        Preparation time varies by item.
       </p>
 
-      <h2>4. End-to-End Order Tracking</h2>
+      <h2>4. Tracking Your Parcels</h2>
       <p>
-        Every shipment from Blank Seoul includes full-journey barcode tracking. You can track your parcel in real-time through:
+        Sign in with your checkout email on the <a href="/order-lookup">order tracking page</a>.
+        After dispatch, copy each tracking number and enter it on the{" "}
+        <a href={KOREA_POST_TRACKING} target="_blank" rel="noopener noreferrer">Korea Post international tracking page ↗</a>.
+        Scans may take time to appear, especially during customs processing and local handoffs.
       </p>
-      <ul>
-        <li>
-          Our dedicated <a href="/order-lookup">Order Tracking Portal</a>
-        </li>
-        <li>
-          Global postal network tracking via{" "}
-          <a href="https://t.17track.net" target="_blank" rel="noopener noreferrer">
-            17Track
-          </a>
-        </li>
-        <li>
-          Directly through your destination country postal carrier (e.g., USPS in the United States) once the package enters domestic customs.
-        </li>
-      </ul>
 
       <h2>5. Shipping Rates</h2>
       <p>

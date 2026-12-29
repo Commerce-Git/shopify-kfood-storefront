@@ -11,12 +11,6 @@ import type { OrderPackage } from "@/lib/shopify/admin";
 import NewsletterSignup from "@/app/components/NewsletterSignup";
 import { useAuth } from "@/app/components/AuthProvider";
 
-interface TrackingInfo {
-  number: string;
-  carrier: string;
-  url?: string | null;
-}
-
 interface TrackedLineItem {
   title: string;
   quantity: number;
@@ -36,7 +30,6 @@ interface TrackedOrder {
   itemCount: number;
   totalPrice?: string;
   lineItems?: TrackedLineItem[];
-  tracking: TrackingInfo | null;
   packages?: OrderPackage[];
 }
 
@@ -52,7 +45,6 @@ function OrderLookupContent() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<TrackResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [expandedTracking, setExpandedTracking] = useState<string | null>(null);
 
   // Common tracking fetch executor
   const executeTrack = useCallback(async (emailVal: string) => {
@@ -104,11 +96,7 @@ function OrderLookupContent() {
     setResult(null);
     setError(null);
     setEmail(user?.email || "");
-    setExpandedTracking(null);
   };
-
-  const get17TrackUrl = (trackingNumber: string) =>
-    `https://t.17track.net/en#nums=${trackingNumber}`;
 
   return (
     <div className="flex-1 flex items-center justify-center px-4 py-16">
@@ -199,8 +187,7 @@ function OrderLookupContent() {
           <div className="mt-4 flex items-start gap-2 text-xs text-gray-400">
             <span className="mt-0.5">💡</span>
             <span>
-              You can also find tracking links in the shipping confirmation
-              email we sent you.
+              After dispatch, copy each parcel’s tracking number and enter it on Korea Post’s website.
             </span>
           </div>
         </div>
@@ -379,131 +366,14 @@ function OrderLookupContent() {
                               <OrderStatusBar step={step} theme="light" />
                             </div>
 
-                            {/* Delivered Celebration Banner */}
-                            {step === 4 && (
-                              <div className="bg-gradient-to-r from-emerald-50 to-green-50 rounded-xl border border-emerald-200/80 p-4 mb-5 shadow-sm flex items-start sm:items-center gap-3 animate-fade-in">
-                                <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 flex-shrink-0">
-                                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                  </svg>
-                                </div>
-                                <div>
-                                  <h4 className="font-bold text-emerald-900 text-sm" style={{ fontFamily: "var(--font-heading)" }}>
-                                    Package Delivered Successfully!
-                                  </h4>
-                                  <p className="text-xs text-emerald-700 mt-0.5">
-                                    Your order from Korea has arrived!
-                                  </p>
-                                  {order.deliveredAt && (
-                                    <p className="text-[11px] font-semibold text-emerald-800 mt-1 flex items-center gap-1.5">
-                                      <svg className="w-3 h-3 text-emerald-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                                      </svg>
-                                      Delivered on {new Date(order.deliveredAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Tracking info */}
-                            {order.tracking ? (
-                              <div className="space-y-3">
-                                <div className="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3">
-                                  <div>
-                                    <p className="text-xs text-gray-400 mb-0.5">
-                                      {order.tracking.carrier}
-                                    </p>
-                                    <p className="text-sm font-mono font-semibold text-gray-800">
-                                      {order.tracking.number}
-                                    </p>
-                                  </div>
-                                  <button
-                                    onClick={() =>
-                                      setExpandedTracking(
-                                        expandedTracking === order.name
-                                          ? null
-                                          : order.name
-                                      )
-                                    }
-                                    className="text-sm font-medium text-orange-600 hover:text-orange-700 
-                                      transition-colors flex items-center gap-1"
-                                  >
-                                    {expandedTracking === order.name
-                                      ? "Hide details"
-                                      : "Track"}
-                                    <svg
-                                      width="16"
-                                      height="16"
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      className={`transition-transform duration-200 ${
-                                        expandedTracking === order.name
-                                          ? "rotate-180"
-                                          : ""
-                                      }`}
-                                    >
-                                      <path d="M6 9l6 6 6-6" />
-                                    </svg>
-                                  </button>
-                                </div>
-
-                                {/* 17Track link */}
-                                <a
-                                  href={get17TrackUrl(order.tracking.number)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex items-center justify-center gap-2 w-full py-2.5 
-                                    bg-blue-50 text-blue-700 text-sm font-medium rounded-xl 
-                                    hover:bg-blue-100 transition-colors border border-blue-100"
-                                >
-                                  <svg
-                                    width="16"
-                                    height="16"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                  >
-                                    <circle cx="12" cy="12" r="10" />
-                                    <path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
-                                  </svg>
-                                  View Live Tracking on 17Track →
-                                </a>
-                              </div>
-                            ) : (
-                              <div className="bg-orange-50 rounded-xl px-4 py-4 text-center">
-                                <p className="text-sm text-orange-800 font-medium">
-                                  Your package is being prepared in Korea
-                                </p>
-                                <p className="text-xs text-orange-600 mt-1">
-                                  You&apos;ll receive a tracking number once it ships.
-                                </p>
-                              </div>
-                            )}
+                            <p className="text-sm text-gray-600">Parcel details will appear here after dispatch.</p>
                           </>
                         )}
                       </div>
 
-                      {/* Expanded 17Track iframe */}
                       <div className="px-5 py-3 border-t border-gray-100">
                         <SupportTrigger orderNumber={order.name} className="text-sm text-orange-600 underline">Ask about this order</SupportTrigger>
                       </div>
-                      {expandedTracking === order.name && order.tracking && (
-                        <div className="border-t border-gray-100">
-                          <iframe
-                            src={`https://t.17track.net/en#nums=${order.tracking.number}`}
-                            title={`Tracking details for ${order.tracking.number}`}
-                            className="w-full border-0"
-                            style={{ height: "500px" }}
-                            sandbox="allow-scripts allow-same-origin allow-popups"
-                          />
-                        </div>
-                      )}
                     </div>
                   );
                 })}

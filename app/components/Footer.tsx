@@ -11,8 +11,8 @@ const TRUST_PILLARS = [
   },
   {
     icon: "✈️",
-    title: "Tracked Express Dispatch",
-    description: "Sent direct from Korea with tracking",
+    title: "Tracked Shipping",
+    description: "From Korea via Korea Post",
   },
   {
     icon: "🔒",

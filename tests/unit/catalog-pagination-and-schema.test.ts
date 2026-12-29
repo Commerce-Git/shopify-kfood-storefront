@@ -222,6 +222,7 @@ test("Product page JSON-LD schema does not contain store-wide aggregateRating or
   assert.equal(jsonLd.material, 'White Porcelain');
   assert.equal(jsonLd.countryOfOrigin.name, 'South Korea');
   assert.equal(jsonLd.offers.shippingDetails.shippingDestination.addressCountry, 'NL');
+  assert.equal('deliveryTime' in jsonLd.offers.shippingDetails, false);
   assert.equal(jsonLd.offers.hasMerchantReturnPolicy.applicableCountry, 'NL');
   assert.equal("aggregateRating" in jsonLd, false);
   assert.equal("review" in jsonLd, false);

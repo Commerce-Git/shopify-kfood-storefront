@@ -6,6 +6,10 @@ const state = () => process.env.PURCHASE_TEST_STATE ? readFileSync(process.env.P
 const original = global.fetch;
 global.fetch = async (input, init) => {
  const url = typeof input === 'string' ? input : input?.url || String(input);
+ if (state().startsWith('parcels')) {
+   const mock=require('./parcel-fixtures.cjs')(url,init,state());
+   if(mock) return mock;
+ }
  if (url.includes('.myshopify.com/') && url.includes('/graphql.json')) {
    const {query,variables} = JSON.parse(init?.body || '{}');
    if (process.env.PURCHASE_TEST_CALLS) {

@@ -91,12 +91,12 @@ export default function EtsyEditorialSplitBanner({ isHero = false, isLive }: Ets
                   <span className="text-base shrink-0">✈️</span>
                   <div>
                     <h3 className="text-xs font-bold text-[#D4A373]">
-                      {!live ? "Global Dispatch Opening Soon" : "Tracked International Air"}
+                      {!live ? "Shipping From Korea" : "Tracked Shipping"}
                     </h3>
                     <p className="text-[11px] text-white/70 leading-snug mt-0.5">
                       {!live
-                        ? "Insured worldwide express launching shortly."
-                        : "Insured express straight to your door."}
+                        ? "International shipping opens at launch."
+                        : "Get a tracking number for each parcel."}
                     </p>
                   </div>
                 </div>

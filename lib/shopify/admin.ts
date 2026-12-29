@@ -177,8 +177,7 @@ export async function adminGraphQL(
     );
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`[Admin GraphQL] HTTP ${response.status}: ${text}`);
+      throw new Error(`[Admin GraphQL] HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -213,6 +212,7 @@ export async function adminGraphQL(
 
 interface AdminLineItem {
   id?: number;
+  current_quantity?: number;
   title: string;
   quantity: number;
   price: string;
@@ -222,12 +222,15 @@ interface AdminLineItem {
 }
 
 export interface AdminFulfillmentLineItem {
+  admin_graphql_api_id?: string;
   id: number;
   variant_id: number | null;
   quantity: number;
 }
 
 export interface AdminFulfillment {
+  admin_graphql_api_id?: string;
+  tracking_numbers?: string[];
   shipment_status?: string | null;
   id: number;
   status: string;
@@ -247,7 +250,6 @@ interface AdminOrder {
   cancelled_at: string | null;
   fulfillment_status: string | null;
   financial_status: string;
-  order_status_url: string;
   total_price: string;
   currency: string;
   line_items: AdminLineItem[];
@@ -265,8 +267,19 @@ export interface OrderPackageItem {
   image: { url: string; altText: string | null } | null;
 }
 
+export interface OrderParcel {
+  number: string;
+  company: string;
+  url: string | null;
+  quantity: number;
+  delivered: boolean;
+  status?: import('@/lib/orders/shipments').ParcelStatus | 'dispatched';
+  deliveredOn?: string | null;
+  items?: { title: string; quantity: number; variantTitle?: string | null }[];
+}
+
 export interface OrderPackage {
-  shipments?: { number: string; company: string; url: string | null; quantity: number; delivered: boolean }[];
+  shipments?: OrderParcel[];
   remainingQuantity?: number;
   packageId: string;
   vendor: string;
@@ -274,7 +287,7 @@ export interface OrderPackage {
   profileSlug?: string;
   artistAvatar?: string | null;
   items: OrderPackageItem[];
-  step: number; // 0: Ordered, 1: Crafting, 2: Packaging, 3: In Transit, 4: Delivered
+  step: number;
   wmsStatus: "placed" | "crafting" | "packaging" | "shipped" | "delivered";
   tracking: {
     number: string | null;
@@ -293,7 +306,6 @@ export interface MappedOrder {
   cancelledAt: string | null;
   fulfillmentStatus: string;
   financialStatus: string;
-  statusUrl: string;
   totalPrice: {
     amount: string;
     currencyCode: string;
@@ -301,6 +313,7 @@ export interface MappedOrder {
   lineItems: {
     edges: {
       lineItemId?: number;
+      remainingUnits?: number;
       node: {
         title: string;
         quantity: number;
@@ -357,7 +370,7 @@ export async function getOrdersByEmail(
     const json = await response.json();
     if (!Array.isArray(json.orders)) throw new Error('[Admin API] Invalid order response.');
     for (const order of json.orders as AdminOrder[]) {
-      // Email filters are not authorization. Verify every returned order before exposing status URLs.
+      // Verify every order before returning any of its details to the buyer.
       if (order.email?.trim().toLowerCase() === verifiedEmail) orders.set(order.admin_graphql_api_id, mapAdminOrder(order));
     }
     next = response.headers.get('link')?.match(/<([^>]+)>;\s*rel="next"/)?.[1] || null;
@@ -371,7 +384,6 @@ export async function getOrdersByEmail(
  * without any changes.
  */
 function mapAdminOrder(order: AdminOrder): MappedOrder {
-  const fulfillment = order.fulfillments?.[0] || null;
 
   return {
     id: order.admin_graphql_api_id,
@@ -380,7 +392,6 @@ function mapAdminOrder(order: AdminOrder): MappedOrder {
     cancelledAt: order.cancelled_at || null,
     fulfillmentStatus: mapFulfillmentStatus(order.fulfillment_status),
     financialStatus: order.financial_status?.toUpperCase() || "PENDING",
-    statusUrl: order.order_status_url,
     totalPrice: {
       amount: order.total_price,
       currencyCode: order.currency,
@@ -388,6 +399,7 @@ function mapAdminOrder(order: AdminOrder): MappedOrder {
     lineItems: {
       edges: order.line_items.map((item) => ({
         lineItemId: item.id,
+        remainingUnits: item.current_quantity ?? item.quantity,
         node: {
           title: item.title,
           quantity: item.quantity,
@@ -406,13 +418,8 @@ function mapAdminOrder(order: AdminOrder): MappedOrder {
         },
       })),
     },
-    tracking: fulfillment
-      ? {
-        number: fulfillment.tracking_number,
-        url: fulfillment.tracking_url,
-        company: fulfillment.tracking_company,
-      }
-      : null,
+    // Tracking links are resolved after matching fulfillment lines to active parcels.
+    tracking: null,
     fulfillments: order.fulfillments || [],
   };
 }

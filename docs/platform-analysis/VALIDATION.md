@@ -1,6 +1,34 @@
 # 검증 결과와 후속 시험
 
-아래 1–3절은 2026-09-24의 검증 기록이다. 문의의 최신 실행 결과는 바로 아래 후속 확인, 운영·테스트 환경 분리의 이력은 관련 후속 절을 참조한다.
+아래 1–3절은 2026-09-24의 검증 기록이다. 후속 시험은 실행 날짜와 환경을 기준으로 읽는다.
+
+<a id="dev-release-20261230"></a>
+
+## 2026-12-30 · 두 프로젝트의 개발 배포 전 점검
+
+**개발 배포 순서는 어드민 → 홈페이지를 권장한다.** TEST의 소포 구조는 이미 전환됐다. 현재 어드민 Preview가 쓰는 출고 처리·기표지 인쇄·수출 검토 조회 3개는 모두 404(`PGRST205`), 로컬 변경본의 동일 목적 조회 3개는 모두 200이었다. [실제 조회 조건과 적용 순서](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#적용과-시험-범위)를 참고한다. 홈페이지의 기존 조회 뷰도 TEST에 남아 있다.
+
+Vercel에서 어드민 `999011748`, 홈페이지 `9835fbce7`의 `dev`와 `main`이 각각 READY였다. 아래 시험은 그 커밋 위에 놓인 **미커밋 로컬 변경본**을 대상으로 했다. 원격 설정·DB·배포는 변경하지 않았다.
+
+| 대상 | 확인한 결과 | 범위 |
+| --- | --- | --- |
+| 설치·정적 검사 | 양쪽 모두 `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` 통과 | 저장소별 격리 폴더에 Git 추적 파일과 미추적 소스를 복사하고 빌드에는 검증된 TEST 설정만 사용했다. 운영 설정은 사용하지 않았다. |
+| 홈페이지 | 단위 180건과 브라우저 90건 통과 | [구매·계정 72, 소포 3, 미리보기 5, 카탈로그 10](../../tests/browser/purchase.mjs). 모의 응답으로 배송지 전환, 장바구니·결제 직전 검증, 계정 전환, 환불·결제 무효, 송장별 수량과 복사 실패를 확인했다. [배송 판정](../technical/integration-review.md#delivery-evidence-20261229) |
+| 어드민 | 단위 1,695건과 [모의 브라우저 시험](../../../blank-seoul-admin/tests/browser/) 12종 통과 | 작가 상품 등록·옵션 수정·소포 편집·주문·정산, 본사 주문, 창고 출고와 입출고 목록, 정산 취소·복구, 지급 카드·목록 복구·은행 파일. 실제 이체나 우체국 접수는 수행하지 않았다. |
+| 빌드 실행 | `npm start`와 같은 실행기의 TEST 빌드에서 어드민 13건, 홈페이지 5건 통과 | 비로그인 비공개 API 401, 보호 화면 로그인 이동, 비로그인 창고 세션, 잘못된 조회 요청 400, 홈·배송 정책 200. 빌드의 정적 파일 144개에서 검사 대상으로 고른 서버 전용 설정 22개의 원문 일치가 없었다. |
+| TEST 연결 | 홈페이지 테이블·뷰 14개와 함수 2개, 어드민 테이블·뷰 51개와 함수 123개 확인 | 두 앱의 `app/`·`lib/`에서 직접 참조하는 이름과 별도 확인한 동적 호출을 PostgREST 명세에 대조했다. 함수 내부 동작과 사용자별 권한까지 보장하지 않는다. |
+| 임시 DB | [SQL 시험](../../../blank-seoul-admin/tests/sql/) 14종 통과 | PostgreSQL 17.12와 PGlite에서 판매 재고, 작가 전표 생성·발송 취소, 통관 금액 보존, 중복 출고·취소 경합, 배송 작업, 창고 목록, 작가 탈퇴, 정산·계산서 처리를 확인했다. |
+
+어드민 전체 단위 시험은 [Git에서 제외한 미국 관세표 원본](../../../blank-seoul-admin/data/README.md#미국-htsus-전체-원문)이 필요하다. 원본이 빠진 첫 실행에서는 40건이 실패하고 6건이 중단됐다. 원본을 복사해 다시 실행한 최종 결과는 양쪽 모두 실패·중단·건너뜀 0건이다. 해당 파일은 어드민 빌드에 필요하지 않았다.
+
+**규모 시험의 한계** · [소포 10만 건, 대기 1만 건, 작업자 2개](../../../blank-seoul-admin/tests/sql/parcel-delivery.mjs)에서 100개 주문 배송 조회 p95는 30.65ms(8회), 작업 선점·연기는 6.87ms(30회)였다. [창고 목록](../../../blank-seoul-admin/tests/sql/warehouse-worklists.mjs) 입고·출고 각 100페이지의 로컬 SQL p95는 9ms·7ms였다. 작가 1만 명의 [정산 대조](../../../blank-seoul-admin/tests/sql/settlement-invoice-requests.mjs)는 모의 데이터로 실행했다. 실제 동시 접속 2만 명과 Supabase Disk IO 여유는 검증하지 않았다.
+
+### 개발 배포 전후 확인 순서
+
+1. 두 저장소 각각에서 `git status --short --untracked-files=all`로 신설 파일과 삭제를 함께 확인한다. 특히 두 앱의 `scripts/run-next.mjs`, 어드민 `lib/shipping/`·소포 SQL, 홈페이지 `lib/orders/shipments.ts`·`app/components/ParcelTracking.tsx`가 필요하다. 환경 파일, 로컬 원본 PDF, 실제 고객 자료는 커밋에서 제외한다.
+2. 어드민 `dev` 반영 후 Preview 커밋을 대조한다. 본사와 물류 계정에서 같은 TEST 소포의 출고 목록·기표지·수출 검토를 확인한다. 권한 오류나 구조 오류가 있으면 출고 재시도 전에 해당 조회부터 복구한다.
+3. 홈페이지 `dev` 반영 후 두 작가의 TEST 주문에서 먼저 출고한 소포와 남은 품목을 구매자 계정·주문 조회 양쪽에서 대조한다. [정산 대상과 취소·복구](../../../blank-seoul-admin/doc/finance_tax/ARTIST_SETTLEMENT_AND_TAX_OPERATIONS_GUIDE.md#지급-자격과-회차)가 배송 조회 결과로 달라지지 않는지 확인한다. HTTPS Preview에서 실제 로그인과 [문의 연결](INQUIRY_DELIVERY.md#inquiry-realtime)도 확인한다.
+4. 운영 전에는 [운영 DB 구조와 적용 대상](../../../blank-seoul-admin/DB_migration/README.md)을 별도로 대조한다. TEST 전용 설정·정리 SQL은 운영에서 실행하지 않는다. 국가별 배달 완료 판정은 [첫 K-Packet 실송장 대조](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking) 후 결정한다.
 
 ## 문의 저장과 화면 표시 부하 시험 — 2026-12-08
 
@@ -267,7 +295,7 @@ V05는 결함을 숨기지 않도록 기대 조건 위반 시 종료 1을 반환
 
 양쪽 로컬 환경파일을 대조했을 때 운영과 개발의 Shopify 도메인·Storefront 토큰·Supabase 연결값은 서로 달랐고, 같은 환경의 프론트와 Admin은 같은 Shopify·Supabase 연결값을 사용하고 있었다. 이는 파일 대조 결과이며 실제 자격증명의 유효성, DB 권한, 원격 배포 설정을 검증한 결과는 아니다.
 
-프론트에 [환경변수 예시](../../.env.example)와 [환경 분리 가이드](../environment-isolation.md)를 추가했고, 공통 목차와 작업 기록을 갱신했다. Admin에는 기존 연동 가이드와 환경변수 예시를 보완했다. 프론트 수정은 처음에 임시 작업본에서 준비·검증한 뒤, 형제 프로젝트 쓰기 권한 승인을 받아 원본에 적용했다. 원본 적용 후 테스트와 타입 검사도 통과했다.
+프론트에 환경변수 예시와 [환경 분리 가이드](../environment-isolation.md)를 추가했고, 공통 목차와 작업 기록을 갱신했다. Admin에는 기존 연동 가이드와 환경변수 예시를 보완했다. 프론트 수정은 처음에 임시 작업본에서 준비·검증한 뒤, 형제 프로젝트 쓰기 권한 승인을 받아 원본에 적용했다. 원본 적용 후 테스트와 타입 검사도 통과했다.
 
 ### Vercel 설정 확인 상태
 
@@ -405,6 +433,8 @@ INQUIRY_TEST_MODULE_ROOT=/tmp/blank-inquiry-test node tests/integration/inquiry-
 
 
 ## Vercel 등록 환경변수 읽기 검증
+
+아래는 2026년 9~10월 당시의 점검 기록이다. 현재 등록 범위는 [환경변수 관리](../environment-isolation.md#environment-management)를 따른다. 특히 당시 필수였던 [문의 실시간 설정](../environment-isolation.md#inquiry-kakao-settings)은 지금 추가할 필요가 없다.
 
 ### 2026-10-01: 사용자 1·2번 설정 후 재조회
 
@@ -573,7 +603,7 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `NODE_ENV` | 미등록 | 미등록 | [app/api/artist/account/reset/route.ts:36](../../../blank-seoul-admin/app/api/artist/account/reset/route.ts) · 플랫폼/프레임워크 |
 | `NTS_BUSINESS_API_KEY` | 등록 | 등록 | [app/api/artist/verify-business/route.ts:81](../../../blank-seoul-admin/app/api/artist/verify-business/route.ts) |
 | `OPENAI_API_KEY` | 미등록 | 미등록 | [app/api/manage/auto-categorize/route.ts:27](../../../blank-seoul-admin/app/api/manage/auto-categorize/route.ts) |
-| `PIPELINE_SECRET` | Sensitive | Sensitive | [app/api/cron/auto-pipeline/route.ts:7](../../../blank-seoul-admin/app/api/cron/auto-pipeline/route.ts) |
+| `PIPELINE_SECRET` | Sensitive | Sensitive | `app/api/cron/auto-pipeline/route.ts:7`(당시 경로, 이후 제거) |
 | `POPBILL_CORP_NUM` | 등록 | 등록 | [app/api/admin/tax-invoices/reverse-issue/route.ts:119](../../../blank-seoul-admin/app/api/admin/tax-invoices/reverse-issue/route.ts) |
 | `POPBILL_IS_TEST` | 등록 | 등록 | [app/api/artist/account/route.ts:30](../../../blank-seoul-admin/app/api/artist/account/route.ts) |
 | `POPBILL_KAKAO_TEMPLATE_APPROVAL` | 미등록 | 미등록 | [lib/notifications/popbillKakao.ts:24](../../../blank-seoul-admin/lib/notifications/popbillKakao.ts) |
@@ -613,8 +643,8 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `STOREFRONT_REVALIDATE_URLS` | 등록 | 등록 | [app/api/artist/profile/route.ts:183](../../../blank-seoul-admin/app/api/artist/profile/route.ts) |
 | `STOREFRONT_URL` | 미등록 | 미등록 | [lib/inquiries/notificationManager.ts:6](../../../blank-seoul-admin/lib/inquiries/notificationManager.ts) |
 | `SUPABASE_SERVICE_ROLE_KEY` | 등록 | 등록 | app/api/apply-shopify-categories/route.ts:7 (당시 `blank-seoul-admin/app/api/apply-shopify-categories/route.ts`) |
-| `TRACK17_API_KEY` | 등록 | 등록 | [lib/tracking/17track-client.ts:15](../../../blank-seoul-admin/lib/tracking/17track-client.ts) |
-| `TRACK17_WEBHOOK_SECRET` | 등록 | 등록 | [lib/tracking/17track-client.ts:67](../../../blank-seoul-admin/lib/tracking/17track-client.ts) |
+| `TRACK17_API_KEY` | 등록 | 등록 | `lib/tracking/17track-client.ts:15`(당시 경로, 이후 제거) |
+| `TRACK17_WEBHOOK_SECRET` | 등록 | 등록 | `lib/tracking/17track-client.ts:67`(당시 경로, 이후 제거) |
 | `VERCEL` | 미등록 | 미등록 | [lib/security/roles.ts:10](../../../blank-seoul-admin/lib/security/roles.ts) · 플랫폼/프레임워크 |
 | `VERCEL_ENV` | 미등록 | 미등록 | [lib/config/environmentIsolation.ts](../../../blank-seoul-admin/lib/config/environmentIsolation.ts) · 플랫폼/프레임워크 |
 
@@ -756,6 +786,8 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 - 운영/테스트 DB SQL 적용과 배포 성공: 사용자 보고. 이번 작업에서 SQL 재실행이나 배포는 하지 않았다.
 - 배포된 dev Preview 확인: 우회 키 없이 401; 우회 후 잘못된 웹훅 키는 앱 JSON 401; 올바른 웹훅 키와 잘못된 본문은 앱 JSON 400. 현재 배포에서 접근 보호 통과 및 인증 검증 경로 도달을 확인했다.
 - 유효한 업무 이벤트·DB 쓰기·팝빌 발행 요청은 보내지 않았다. 팝빌 테스트 사이트의 회원 웹훅 등록과 실제 이벤트 검증이 남았다.
+
+> 이 절의 배송 관련 경로와 시험 결과는 소포 전환 이전 기록이다. 현재 출고와 조회는 [소포별 배송 계약](DATA_AND_FLOWS.md#4-작가-발송에서-고객-배송까지)을 따른다.
 
 ## Production 변수 보완 및 외부 서비스 재검토
 
@@ -952,7 +984,7 @@ Vercel 재조회(2026-09-30 20:28 UTC / 2026-10-01 05:28 KST): Admin dev Preview
 
 - 신규 실제 NextRequest 기반 회귀 시험 3개는 수정 전 실패·수정 후 통과: JSON 보존, multipart 보존, 401/403 접근 차단 유지.
 - 관련 외부 연동 시험 포함 17/17, 전체 Admin 단위 시험 **333/333**, TypeScript 검사 통과. 로컬 코드 검증이며 원격 수정 적용 증거가 아니다.
-- 이미 완료된 fixture의 Preview 실패 복구 재시험을 위해 [reset-external-delivery-retry-test.sql](../../../blank-seoul-admin/scripts/performance/reset-external-delivery-retry-test.sql)을 준비했다. 고정 배송/주문/fulfillment 검사 후 한 작업만 failed/attempts=5로 변경하며 Shopify DELIVERED 상태는 유지한다. 로컬 PostgreSQL 확인 6개 통과(프로젝트 확인값, 초기화, 반복 실행 보존, 다른 작업 보존, 활성 claim 차단, 식별 충돌 차단). 사용자 수동 실행 전이며 운영 적용 파일이 아니다.
+- 이미 완료된 fixture의 Preview 실패 복구 재시험을 위해 `reset-external-delivery-retry-test.sql`(당시 경로, 이후 제거)을 준비했다. 고정 배송/주문/fulfillment 검사 후 한 작업만 failed/attempts=5로 변경하며 Shopify DELIVERED 상태는 유지한다. 로컬 PostgreSQL 확인 6개 통과(프로젝트 확인값, 초기화, 반복 실행 보존, 다른 작업 보존, 활성 claim 차단, 식별 충돌 차단). 사용자 수동 실행 전이며 운영 적용 파일이 아니다.
 
 **공급자 직접 조회:** 팝빌 시험 SDK의 회원 접근 URL로 테스트 콘솔 Webhook 설정을 읽었다. callback origin/path가 Admin dev Preview `/api/tax-invoice/webhook`이고 Vercel 보호 우회 query 및 API 인증키가 비공개 보관 설정과 일치했다. 조회 화면에서 보이는 실행 행은 0개였다. 설정 저장·실제 문서 등록/발행·승인·메일은 실행하지 않았다. 실제 공급자 BUY 이벤트 수신 증거는 여전히 없다. [팝빌 공식 Webhook 계약](https://developers.popbill.com/api-reference/taxinvoice/webhook/introduction).
 

@@ -60,21 +60,7 @@ export function productSchema(product: ShopifyProduct, country: string, siteOrig
           "@type": "DefinedRegion",
           addressCountry: country,
         },
-        deliveryTime: {
-          "@type": "ShippingDeliveryTime",
-          handlingTime: {
-            "@type": "QuantitativeValue",
-            minValue: 1,
-            maxValue: 2,
-            unitCode: "d",
-          },
-          transitTime: {
-            "@type": "QuantitativeValue",
-            minValue: 7,
-            maxValue: 14,
-            unitCode: "d",
-          },
-        },
+        // Preparation varies by maker. No verified delivery window for every offer yet.
       },
       hasMerchantReturnPolicy: {
         "@type": "MerchantReturnPolicy",

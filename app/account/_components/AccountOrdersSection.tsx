@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import OrderStatusNotice from "@/app/components/OrderStatusNotice";
-import { refundUnconfirmed, orderStatus, canReorder } from "@/lib/orders/orderStatus";
+import { refundUnconfirmed, orderStatus, canReorder, canShowShipping } from "@/lib/orders/orderStatus";
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -118,7 +118,8 @@ export default function AccountOrdersSection({
             const itemCount = order.lineItems.edges.reduce((acc, { node }) => acc + node.quantity, 0);
             const status = orderStatus(order);
             const showReorder = canReorder(order);
-            const pkgs = order.packages || [];
+            const showShipping = canShowShipping(order);
+            const pkgs = showShipping ? order.packages ?? [] : [];
             const hasMultiplePackages = pkgs.length > 1;
 
             return (
@@ -170,7 +171,7 @@ export default function AccountOrdersSection({
                 </div>
 
                 {/* Partial Delivery Notice for Multi-Package Orders */}
-                {status !== "Cancelled" && hasMultiplePackages && (
+                {hasMultiplePackages && (
                   <PartialDeliveryNotice packages={pkgs} theme="light" />
                 )}
 
@@ -218,9 +219,11 @@ export default function AccountOrdersSection({
                         );
                       })}
                     </div>
-                    <div className="mt-4">
-                      <OrderStatusBar step={step} theme="light" />
-                    </div>
+                    {showShipping && (
+                      <div className="mt-4">
+                        <OrderStatusBar step={step} theme="light" />
+                      </div>
+                    )}
                   </>
                 )}
 

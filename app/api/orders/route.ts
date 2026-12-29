@@ -5,13 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOrdersByEmail, checkIsSubscribed } from "@/lib/shopify/admin";
 import { storefrontFetch } from "@/lib/shopify/storefront";
 import { getOrderProgress } from "@/lib/orders/enrichment";
-import { aggregateWmsStatus } from "@/lib/orders/status";
-import { splitOrderIntoVendorPackages } from "@/lib/shopify/order-utils";
-
-
-// Helper to aggregate multiple item statuses into a single order status (fallback logic)
-
-
+import { buyerDelivery } from "@/lib/shopify/order-utils";
 
 const GET_VARIANT_IMAGES = `
   query getVariantImages($ids: [ID!]!) {
@@ -65,26 +59,19 @@ export async function GET() {
             }
           });
         }
-      } catch (err) {
-        console.error("[/api/orders] Failed to fetch variant images:", err);
+      } catch {
+        console.warn("[/api/orders] Variant images unavailable");
       }
     }
 
     const [progress, windows] = await Promise.all([
       getOrderProgress(orders),
-      getCancellationWindows(orders).catch(error => {
-        console.error("[/api/orders] Cancellation deadlines unavailable:", error);
+      getCancellationWindows(orders).catch(() => {
+        console.warn("[/api/orders] Cancellation deadlines unavailable");
         return new Map();
       }),
     ]);
-    const { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor } = progress;
-
-    // Map variant images, WMS status, and split packages back to orders
     const ordersWithImages = orders.map((order) => {
-      const viewResult = viewStatusMap[order.id];
-      const wmsStatus = viewResult?.customer_status || aggregateWmsStatus(order.fulfillmentStatus, artistOrdersMap[order.id]);
-      const deliveredAt = viewResult?.delivered_at || null;
-
       const updatedLineItemsEdges = order.lineItems.edges.map((edge) => {
         const varId = edge.node.variantId;
         const image = varId ? variantImageMap[varId] || null : null;
@@ -102,38 +89,25 @@ export async function GET() {
         };
       });
 
-      // Split into clean atelier-unit packages
-      const packages = splitOrderIntoVendorPackages({
-        orderId: order.id,
-        directory: progress.directory,
-        lineItems: updatedLineItemsEdges,
-        artistStatusMap: artistStatusByOrderAndVendor[order.id] || {},
-        orderFulfillmentStatus: order.fulfillmentStatus,
-        orderWmsStatus: wmsStatus,
-        orderTracking: order.tracking,
-        fulfillments: order.fulfillments,
-        deliveredAt,
-      });
-
+      const delivery = buyerDelivery({ ...order, lineItems: { edges: updatedLineItemsEdges } }, progress);
       return {
         ...order,
+        fulfillments: undefined,
+        ...delivery,
         cancelUntil: windows.get(order.id)?.cancel_until ?? null,
         cancellationPending: windows.get(order.id)?.cancel_pending ?? false,
-        wmsStatus,
-        deliveredAt,
         lineItems: {
           ...order.lineItems,
           edges: updatedLineItemsEdges.map(({ node }) => ({ node: { ...node, vendor: node.vendor || "Blank Seoul" } })),
         },
-        packages,
       };
     });
 
     const isSubscribed = await checkIsSubscribed(ownership.email);
 
     return NextResponse.json({ isSubscribed, orders: ordersWithImages }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) {
-    console.error("[/api/orders] Error:", error);
+  } catch {
+    console.error("[/api/orders] Order lookup failed");
     return NextResponse.json(
       { error: "Failed to fetch orders" },
       { status: 500 }

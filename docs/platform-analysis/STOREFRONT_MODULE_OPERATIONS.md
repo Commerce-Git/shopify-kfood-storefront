@@ -178,7 +178,7 @@ flowchart TD
 6. **주문 및 배송 상태 고객 표시 (C06, M05/M07 경계)**:
    - 조건: 결제 완료 후 고객이 내 계정 주문 목록([app/account/page.tsx](../../app/account/page.tsx))에 접근.
    - 기대 결과: M04의 책임은 `checkoutUrl` 이동으로 종료되며, 결제 이후 주문·배송 상태 표시는 M05 [app/api/orders/route.ts](../../app/api/orders/route.ts)가 전담. Shopify 주문 데이터와 Supabase `artist_orders`/물류 상태를 결합하여 [app/components/OrderPackageCard.tsx](../../app/components/OrderPackageCard.tsx)에 분할 패키지 및 배송 진행률 표시.
-   - 상태: M04와 M05의 경계 분리 및 API/컴포넌트 구현은 **[확인한 코드 사실]**, 다중 작가 합포장/분할 출고 및 17Track 송장 추적의 정확한 고객 화면 표시는 **[실행하지 않은 검증]**.
+   - M04와 M05는 구매와 주문 조회를 분리한다. [작가별·소포별 배송 상태](../technical/integration-review.md#delivery-evidence-20261229)는 분할 출고까지 모의 검증했다. 실송장과 운영 Shopify 반영은 첫 발송 이후 대조한다.
    - 장애 시 확인할 위치 및 증상:
      - 증상: 결제 완료 후 내 계정에서 주문이 보이지 않거나 배송 상태 단계 오표기.
      - 위치: [app/api/orders/route.ts](../../app/api/orders/route.ts), [app/components/OrderPackageCard.tsx](../../app/components/OrderPackageCard.tsx).

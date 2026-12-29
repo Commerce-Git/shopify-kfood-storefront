@@ -42,7 +42,7 @@ export const metadata: Metadata = {
     template: "%s | Blank Seoul",
   },
   description:
-    "Discover authentic Made in Korea lifestyle goods, design pouches, and accessories. Curated in Seoul, inspected, and dispatched direct from Korea with tracked air express.",
+    "Discover authentic Made in Korea lifestyle goods, design pouches, and accessories. Curated in Seoul, inspected, and dispatched direct from Korea with Korea Post tracking.",
   keywords: [
     "Made in Korea",
     "Korean lifestyle goods",
@@ -74,7 +74,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Blank Seoul — Curated in Seoul | Made in Korea",
     description:
-      "Authentic products Made in Korea — dispatched direct from Korea to your door with tracked global express.",
+      "Authentic products Made in Korea — dispatched direct from Korea to your door with Korea Post tracking.",
   },
   robots: {
     index: true,

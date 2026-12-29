@@ -7,7 +7,7 @@
 ## 로컬 개발
 
 1. Node.js 22.14와 npm으로 검증했다. 잠금 파일이 있는 이 디렉터리에서 `npm ci`를 실행한다.
-2. [.env.example](.env.example)을 참고해 `.env.local`에 **개발용** 연결 정보를 설정한다. 기존 파일은 보존한다. Shopify·Supabase·Admin 조합은 [환경 분리 가이드](docs/environment-isolation.md)에서 확인한다.
+2. [환경변수 관리와 연결 기준](docs/environment-isolation.md#environment-management)에 따라 `.env.local`의 테스트 DB, 개발 Shopify, 로컬 어드민 주소를 확인한다. 기존 파일은 보존한다.
 3. `npm run dev`로 [스토어프런트](http://localhost:3001)를 연다. 로컬 문의까지 확인하려면 같은 환경의 Admin 서버를 3003번에서 실행한다.
 
 | 명령 | 확인 범위 |
@@ -20,9 +20,10 @@
 | `npm run perf:artists -- --test` | 로컬 서버 1대에서 실제 **TEST Supabase**를 읽어 5분 캐시 갱신과 디스크 지표 확인. 초당 최대 5건, 약 8분과 빌드 시간 소요 |
 | `npm run test:purchase -- --preview` | 같은 3021번 서버로 오픈 알림 신청·계정 전환 확인. 구매 검사와 순차 실행 |
 | `npm run email` | [메일 미리보기](http://localhost:3004). 발송 상태는 [메일 운영 문서](emails/EMAIL_PIPELINE.md) 확인 |
-| `npm run build` · `npm start` | 현재 환경으로 Next.js 빌드 후 실행. 빌드 중 외부 데이터를 읽을 수 있음 |
+| `npm run build` → `npm start` | 로컬에서 `.env.local`의 테스트 DB와 개발 Shopify로 빌드 후 3001번에서 실행. 빌드 중 외부 데이터를 읽을 수 있음 |
+| `npm run prod` · `npm run dev:prod` | `.env.live.local`의 운영 DB와 운영 Shopify로 3000번에서 개발 서버 실행. **실제 변경·발송 가능** |
 
-`npm run prod`와 `npm run dev:prod`는 [.env.production.local을 읽는 개발 서버](scripts/dev-prod.js)를 3000번에 실행한다. 실제 서비스에 요청을 보낼 수 있어 일반 개발과 회귀 검사에는 사용하지 않는다. 이 명령으로 배포가 이루어지지는 않는다.
+[실행기](scripts/run-next.mjs)가 표시하는 `TEST` 또는 `PROD`를 먼저 확인한다. 운영 화면을 비교할 때는 개발 서버를 종료한 뒤 `npm run prod`를 실행한다. 로컬 문의는 같은 환경의 어드민 개발 서버에 연결한다. 빌드된 앱에서 문의까지 검증하려면 HTTPS Preview를 사용한다. 배포 시에는 Vercel 프로젝트의 Preview·Production 설정을 사용한다.
 
 ## 작업별 출발점
 

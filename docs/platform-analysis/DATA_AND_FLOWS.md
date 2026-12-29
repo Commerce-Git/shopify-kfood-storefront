@@ -10,12 +10,12 @@
 | `artist_accounts` | 작가 가입·프로필·인증, 운영 계정 관리 | 인증 UUID와 업무 작가명이 공존. 거래 식별에는 불변 ID 필요 |
 | `master_products` 가격·옵션·판매 가능 수량 | 작가·본사 수정 API, 주문 반영, Shopify 동기화 작업 | DB에 저장된 수량이 기준이다. Shopify 재고 웹훅은 수량을 대조한다. |
 | `artist_orders` | 주문 웹훅 생성, 작가 확인/발송, 물류 입고/출고, 취소/환불, 정산 완료 | 판매·물류·정산 상태가 한 레코드에 밀집. 원본과 진행 상태·조정 이력 분리 필요 |
-| `orders` | Shopify 주문 수집, 물류 접수·패킹, 취소, 주문 분할 | 재수집 시 `PENDING`·`raw_data:null` upsert 경로 존재. 상태 변경 책임 충돌 후보 |
+| `orders` | Shopify 주문 수집, 주문 취소·출고 요약 | 주문 요약으로 개별 소포의 출고나 배달을 확정하지 않는다. |
 | `warehouse_inventory` | 물류 stock RPC, 실사 조정 | `(sku, tpl_id)` 단위 물류 수량. 작가 판매량과 분리된 구현 근거 있음 |
 | `warehouse_transactions` | 물류 stock RPC 내부 | 물류 수불 이력. 적용된 실제 제약과 재시도 동작은 DB 시험 필요 |
 | `tpl_inbound_requests` | 입고 요청 처리 | request ID·payload hash 중복 방지 도입. 주문 배정/수량 변경과 전체 트랜잭션 관계 검토 필요 |
-| `packing_fulfillment_records` | 패킹 완료 API | 중복 완료 차단·외부 대기 기록. 완료 저장 후 로컬 갱신 실패 복구 결함 |
-| `ems_history` | 배송 접수·패킹·17Track | 송장·출고·배달 상태. 짧은 작가 코드와 마스터 ID 매핑 충돌 |
+| `parcels`·`parcel_units` | 입고 승인·합포장·분리·출고 | 판매 단위별 소포, 주문 행과 이행 ID를 연결한다. |
+| `parcel_labels`·`delivery_events`·`delivery_jobs` | 우체국 접수·출고·조회, Shopify 반영 | 활성 송장, 상태 변화와 재시도를 분리한다. |
 | `processed_refunds` | `apply_shopify_refund` RPC | refund ID 중복 방지. 부분 환불에서 원주문 수량 변경, 별도 조정 근거 부족 |
 | `sync_jobs`·`sync_worker_leases` | enqueue·claim·worker·완료/실패 함수 | 비동기 동기화. 처리 중 프로세스 종료 후 작업 회수 증거 부족 |
 | `storefront_cancel_requests` | 프론트 취소 API | 고객 요청과 부분 실패 상태 저장. 웹훅·정산 처리와 최종 대조 필요 |
@@ -41,17 +41,11 @@
 
 ## 4. 작가 발송에서 고객 배송까지
 
-홈페이지가 읽는 `order_status_view`는 Shopify 주문 ID를 기준으로 주문당 한 행을 반환한다.
-주문에 직접 연결된 송장과 작가별·소포별 접미사가 붙은 송장을 함께 확인한다.
-분리 배송 중 일부만 도착한 주문의 전체 상태와 배송 완료 시각을 앞당기지 않는다.
+2026-12-29 공통 계약은 [물류 원본](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#warehouse-outbound-packing-policy)과 [구매자 표시 기준](../technical/integration-review.md#delivery-evidence-20261229)에 연결한다.
 
-현재 `artist_orders.status`의 대표 흐름은 `pending → confirmed → shipped → received → shipped`다. 첫 `shipped`는 작가가 창고로 발송, 두 번째는 물류센터의 해외 출고 처리에서 사용한다. 포털은 `orders.sync_status`와 `ems_history`를 추가로 조합해 의미를 구분한다.
-
-입고 완료 → 그룹화 → 작업자가 접수할 그룹 선택 → 우체국 송장 → 패킹 시 물류 재고 차감 → Shopify fulfillment → 로컬 상태 기록 순서다. 배달 완료는 17Track 웹훅이 EMS 이력을 갱신하고 Shopify 배송 이벤트를 추가하는 경로가 있다.
-
-**필요한 계약:** 주문 라인별 입고/출고 수량, 고정된 출고 묶음 ID, 송장에 포함된 라인/수량, 입고·포장·운송사 인계·배달 완료 상태를 구분한다. 상태를 정리할 때 기존 고객 주문 화면과 정산 집계도 같이 수정해야 한다.
-
-현 결함은 [물류 검토 F01–F05](2026-09-24-fulfillment-review.md)와 이번 진단에 연결한다. `auto-pipeline`은 물류 포털 경로와 다른 접수 경로이므로 동일한 입고 검증을 적용하는지 별도 확인한다.
+1. 어드민은 주문 행과 검수된 판매 단위를 소포에 연결한다. 작가의 국내 발송 시각과 소포의 해외 출고 시각은 별개다. 접수와 출고가 끝난 소포의 유효한 활성 송장만 `shipment_targets`에 포함한다.
+2. 스토어프런트 서버가 주문 소유권을 확인하고 `buyer_shipments(p_ids)`를 한 번에 최대 100주문씩 호출한다. 소포별 `orderId`, `fulfillmentId`, `number`, `lines`(Shopify 주문 행 GID별 수량), `status`, `deliveredOn`, `deliveredAt`을 사용한다. 날짜만 아는 경우 시각은 비워 둔다. 배송지나 우체국 응답 원문을 반환하지 않는다.
+3. 발송한 수량은 Shopify 이행과 대조한다. 각 작가의 모든 유효 수량을 배송 완료해야 그 작가의 묶음을 완료하고, 모든 묶음이 완료되어야 주문을 완료한다. [TEST SQL과 모의 검증 범위](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#적용과-시험-범위)
 
 ## 5. 취소·반품·환불
 
@@ -126,7 +120,7 @@ Shopify 상품의 `vendor`는 작가를 식별할 때 사용한다. 공급처 �
 | `artist_orders` 주문 원본·단가·귀속 | M05 주문 수신·조건 확정 | M06/M07은 라인 참조, M09는 확정 근거 사용 | 원본 수량과 환불 조정, 지연 이벤트, SKU/라인 ID |
 | `artist_orders` 작가 확인·국내 발송 | M05 작가 주문 처리 | M06 입고 예정, M07/M09 조회 | 단일/일괄 갱신 규칙·창고 입고 후 되돌림 |
 | 실물 수량·검수·입출고·배정 | M06 실제 작업/원장, M07은 출고 차감 요청 | M08의 금전 환불만으로 물류 원장 변경 금지 | 중복 방지와 트랜잭션 경계, ledger 표시와 원장 대조 |
-| `orders`/`ems_history` 출고 구성·송장 | M07 출고 확정·운송 이벤트 | M05 고객 상태 표시; M09 지급 기준이 확정되면 참조 | 주문 재수집·분할·수동 수정·자동 접수의 공통 규칙 |
+| 소포·판매 단위·활성 송장 | M07 출고와 배송 상태 | M05 소포별 표시 | M09 정산과 별개로 출고·배달 근거를 대조한다. |
 | 취소/환불/반품 사건 | M08 취소 승인·외부 환불 수신·작가 반품 수령 | M07 미출고 중지, M09 정산 조정, M03 판매량 규칙 | 반품 전체 경로·중복 이벤트·출고 경합 |
 | 정산 확정·조정·지급·증빙 | M09 계산/마감/지급 대조/정정 | M05 원거래 참조; 표시 변경으로 은행 사실을 만들지 않음 | 지급 취소/기지급 환불·감사 이력·실제 이체 결과 |
 | 문의·찜·팔로우·리뷰·동의 | M10 사용자 행동·운영 응답·수신 의사 | M11 전달/재시도, M04 필요한 공개 내용 조회 | 토큰·고객/작가 격리·리뷰 중복 제출 방지·구독 억제 |

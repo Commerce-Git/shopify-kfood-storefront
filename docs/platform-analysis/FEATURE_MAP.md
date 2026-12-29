@@ -10,7 +10,7 @@
 | M04 구매 경험 | 홈·작가·컬렉션·상품 상세·장바구니·Shopify 결제 연결 | F `app/page.tsx`, `app/artists`, `app/collections`, `app/product`, `app/cart`, `lib/shopify/api.ts`, `lib/shopify/storefront.ts` | 카탈로그 페이지네이션 단위 시험 확인. 브라우저 실제 구매·다국가/모바일 흐름 미검증 |
 | M05 주문·조건 | 고객 주문 조회, 작가 수주·확인·발송 예정일·발송, 운영 주문 관리 | F `app/api/orders`, `track-order`; A `shopify/webhook/orders`, `artist/orders`, `admin/orders`, `lib/pipeline/modules/order-collector` | 수신·스냅샷·조회·상태 변경 조사. 두 종류 주문 레코드와 재수집 충돌 과제 |
 | M06 물류 입고 | 스캔·검수·격리·입고 취소·재고 실사·수불부 | A `app/3pl/dashboard`, `api/3pl/inbound-sku`, `inventory`, `ledger`, `lib/3pl/inboundService.ts`, `lib/supabase/stock.ts` | 물류 SQL/RPC와 코드 조사. 주문별 누적 부분 입고·원자성 필요 |
-| M07 출고·배송 | 합포장·선출고·우체국 접수·송장·패킹·배송 추적 | A `lib/3pl/orderGrouping.ts`, `epostService.ts`, `api/3pl/pack-complete`, `orders/split`, `api/webhooks/17track` | 그룹화 실제 함수 진단. 송장 확정 후 구성 변경·식별자 충돌 재현 |
+| M07 출고·배송 | 작가별 소포·합포장·분리·접수·송장·출고·배송 추적 | A `app/api/3pl/forward`, `lib/3pl/forwarding.ts`, `lib/shipping`, F `lib/orders/shipments.ts` | TEST DB와 모의 검증. 첫 실발송의 국가별 응답과 운영 권한 확인 필요 |
 | M08 취소·반품·환불 | 고객 취소 요청, Shopify 취소/환불 반영, 작가 반품 주소 | F `api/cancel-order`, `lib/shopify/admin.ts`; A `shopify/webhook/orders-cancel`, `refunds`, `lib/utils/settlement-check.ts` | 취소·환불 처리 조사. 작가 주소 필드는 있으나 반품 승인→라벨→수령 전체 연결은 미검증 |
 | M09 정산·지급 | 미정산/지급 완료 조회·완료 표시·취소·내보내기·세금계산서 | A `app/settlement`, `api/admin/settlement`, `admin/orders` PATCH, `artist/settlements`, `admin/tax-invoices`, `lib/services/popbill` | 정산 근거·완료/취소 처리 조사. 실제 은행 이체 성공까지 자동화된 것으로 보지 않음 |
 | M10 고객지원·성장 | 문의·첨부·번역, 리뷰·쿠폰·리마인더·뉴스레터·팔로우·찜·조회수 | F 관련 `app/api/*`, A `api/inquiries`, `api/artist/inquiries`, `api/manage/inquiries`, `lib/inquiries` | 문의 프록시·대표 보안 시험 확인. 전체 알림·쿠폰 중복 방지·보관 정책은 추가 검토 |
@@ -47,11 +47,11 @@
 | M05-F001 | 주문 수신·거래 조건 보존 — B05/O03 | A [주문 웹훅](../../../blank-seoul-admin/app/api/shopify/webhook/orders/route.ts), [order-manager](../../../blank-seoul-admin/lib/pipeline/shared/order-manager.ts) | `artist_orders`와 `orders`의 별도 생성 경로; Q06·PF01/PF06과 연결 |
 | M05-F002 | 작가 수주·납기·국내 발송 — A06 | A [orders hook](../../../blank-seoul-admin/app/artist/dashboard/hooks/useArtistOrders.ts) → [작가 주문 API](../../../blank-seoul-admin/app/api/artist/orders/route.ts) | 확인·발송일·송장·일괄 갱신 연결. 상태/소유권 규칙의 분기별 대조 필요 |
 | M05-F003 | 고객·운영 주문 현황 — B06/L01/O03 | F [orders API](../../app/api/orders/route.ts), [OrderPackageCard](../../app/components/OrderPackageCard.tsx); A [운영 주문](../../../blank-seoul-admin/app/orders/page.tsx), [3PL orders](../../../blank-seoul-admin/app/api/3pl/orders/route.ts) | Shopify+DB 상태 조합. `order_status_view` 실제 정의와 부분 출고 표시 대조 필요 |
-| M06-F001 | 입고·검수·격리·배정 — L02 | A [입고 처리](../../../blank-seoul-admin/app/3pl/dashboard/components/wizard/WizardContext.tsx) → [inbound API](../../../blank-seoul-admin/app/api/3pl/inbound-sku/route.ts) → [inboundService](../../../blank-seoul-admin/lib/3pl/inboundService.ts) | 대표 호출 연결; 누적 수량·stock RPC·중단 복구 F05와 연결 |
+| M06-F001 | 입고·검수·격리·배정 — L02 | A [전표 검수](../../../blank-seoul-admin/app/3pl/dashboard/components/inbound/InboundSlipDetail.tsx) → [입고 스캔](../../../blank-seoul-admin/app/api/3pl/inbound-slip/scan/route.ts) → [입고 처리](../../../blank-seoul-admin/lib/3pl/inboundSlipService.ts) | 대표 호출 연결; 누적 수량·stock RPC·중단 복구 F05와 연결 |
 | M06-F002 | 실물 재고·조정·업무 이력 — L03 | A [inventory API](../../../blank-seoul-admin/app/api/3pl/inventory/route.ts), [ledger API](../../../blank-seoul-admin/app/api/3pl/ledger/route.ts), [stock](../../../blank-seoul-admin/lib/supabase/stock.ts) | ledger API는 주문/EMS로 업무 이력을 구성. 실물 수불 원장 대조·조정 사유/권한 확인 필요 |
-| M07-F001 | 출고 묶음·접수 — L04 | A [grouping](../../../blank-seoul-admin/lib/3pl/orderGrouping.ts), [epostService](../../../blank-seoul-admin/lib/3pl/epostService.ts), [batch-submit](../../../blank-seoul-admin/app/api/3pl/batch-submit/route.ts) | 입고 기준·작업자 접수 확인. Q07/F01/F02/F04와 연결 |
-| M07-F002 | 라벨·패킹·고객 배송 — L05/L06/B06 | A [패킹 화면](../../../blank-seoul-admin/app/3pl/dashboard/page.tsx) → [pack-complete](../../../blank-seoul-admin/app/api/3pl/pack-complete/route.ts); [17Track](../../../blank-seoul-admin/app/api/webhooks/17track/route.ts) | 외부 배송·실물 차감·로컬 완료 단계 연결. 실제 인계와 배달·실패 복구는 통합 미검증 |
-| M07-F003 | 주문 분할·통관·운영 접수 — L04/O03 | A [split](../../../blank-seoul-admin/app/api/3pl/orders/split/route.ts), [ems-submit](../../../blank-seoul-admin/app/api/pipeline/ems-submit/route.ts), [pn-generate](../../../blank-seoul-admin/app/api/pipeline/pn-generate/route.ts) | 보조 경로 존재. 상품/판매 국가 Q01과 공통 출고 검증·실제 사용 여부 확인 필요 |
+| M07-F001 | 출고 묶음·접수 — L04 | A [소포 구성](../../../blank-seoul-admin/lib/3pl/forwarding.ts), [접수·출고](../../../blank-seoul-admin/app/api/3pl/forward/route.ts) | 검수 수량, 동일 창고·주문·작가, 버전과 접수 시점 신고 내용 고정 |
+| M07-F002 | 라벨·출고·고객 배송 — L05/L06/B06 | A [물류 포털](../../../blank-seoul-admin/app/3pl/dashboard/page.tsx), [우체국 조회](../../../blank-seoul-admin/lib/shipping/deliveryWorker.ts), F [배송 근거](../technical/integration-review.md#delivery-evidence-20261229) | 소포별 차감과 잔량, 이행·송장 대조, 중복 반영 방지. 운영 실송장 대조 대기 |
+| M07-F003 | 소포 분리·통관·접수 예외 — L04/O03 | A [신고 자료](../../../blank-seoul-admin/lib/epost/mapper.ts), [예외 처리](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#확인-필요-건의-처리) | 접수 전 분리 후 재측정, 외부 처리 불명 시 추가 접수·출고 중단 |
 | M08-F001 | 취소 요청·취소/환불 반영 — B07/O03 | F [cancel API](../../app/api/cancel-order/route.ts) → Shopify; A [cancel webhook](../../../blank-seoul-admin/app/api/shopify/webhook/orders-cancel/route.ts)/[refunds](../../../blank-seoul-admin/app/api/shopify/webhook/refunds/route.ts) | 주요 처리 조사. 원거래·상태·재고 구분 및 부분 실패 PF03/PF04 |
 | M08-F002 | 작가 반품지·반품 여정 — B07/L06 | F [반품 안내](../../app/policies/returns/page.tsx); A [계정 정보](../../../blank-seoul-admin/app/api/artist/account/route.ts) | 주소/안내만 확인. 반품 사건·라벨·수령·검수의 전체 구현은 미검증(Q08) |
 | M09-F001 | 정산 자격·계좌·사업자 정보 — A02/A04/A08 | A [wizard](../../../blank-seoul-admin/app/artist/dashboard/components/settlement/useSettlementWizard.ts), [account API](../../../blank-seoul-admin/app/api/artist/account/route.ts), [settlement-check](../../../blank-seoul-admin/lib/utils/settlement-check.ts) | 계좌/사업자 확인 및 반품 주소 선행 조건; 검증값의 서버 신뢰 경계는 후속 확인 |
@@ -125,7 +125,7 @@ M01–M12는 업무 책임을 기준으로 한 관리 단위다. 한 모듈이 �
 | M04 | 페이지·API 목록과 카탈로그 일부 시험 | 탐색→장바구니→결제 여정, 품절·실패·모바일·접근성·전환 기준 |
 | M05 | 주문 수신·조회·조건 저장 핵심 경로 | 주문 생명주기, 구매 기준 사건, 양쪽 앱과 외부 주문의 책임 |
 | M06 | 입고·실물 재고 코드와 SQL 일부 | 검수·배정·입고 취소·실사 전체 수량 책임, 실제 DB 적용 대조 |
-| M07 | 그룹화·접수·출고 핵심 경로와 재현 | 출고 계획→송장→배송 완료의 계약과 고객 표시, 작업자 결정 범위 |
+| M07 | 작가 포장·소포 출고, TEST와 모의 배송 상태 검증 | 첫 실송장 대조, 국가별 지연·호출 한도와 실패 복구 |
 | M08 | 취소·환불 처리와 반품 주소 필드 | 요청→승인→작가 반품지→수령→환불까지 누락·연결 확인 |
 | M09 | 정산 조회·완료/취소·정산 근거 | 마감·실제 지급·환불 조정·세금·이의제기 전체 여정 |
 | M10 | 문의·알림·성장 기능 목록과 대표 경로 | 문의/알림/리뷰/프로모션 하위 기능, 수신 설정·실패 복구·사용 여부 |

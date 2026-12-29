@@ -4,17 +4,19 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as ownership from '../../lib/security/orderOwnership.ts';
+import { canShowShipping } from '../../lib/orders/orderStatus.ts';
 
 // Actual handlers with explicit dependencies; no SDK, credentials or network escapes.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Heterogeneous route exports in the VM harness.
-function load(file: string, deps: Record<string, unknown>): any {
+function load(file: string, deps: Record<string, unknown>, globals: Record<string, unknown> = {}): any {
   const mod = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   vm.runInNewContext(code, {
     module: mod, exports: mod.exports, URL, Response, Request,
-    console: { error() {}, log() {} }, process: { env: {} },
+    console: { error() {}, warn() {}, log() {} }, process: { env: {} },
+    ...globals,
     fetch() { throw Error('External requests forbidden'); },
     require(name: string) {
       if (name === 'next/server') return { NextResponse: Response };
@@ -30,9 +32,26 @@ const post = (body: unknown) => new Request('https://front.invalid/api/test', {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 });
 
+test('order lookup rejects malformed input and releases expired per-client limits', async () => {
+  const { deps, calls } = fixture(buyer);
+  let now = 1000;
+  const track = load('app/api/track-order/route.ts', deps, { Date: class extends Date { static now() { return now; } } });
+  const invalid = () => new Request('https://front.invalid/api/track-order', { method: 'POST', body: '{' });
+  assert.equal((await track.POST(invalid())).status, 400);
+  for (let i = 0; i < 4; i++) assert.equal((await track.POST(post(null))).status, 400);
+  assert.equal((await track.POST(post(null))).status, 429);
+  const other = post(null);
+  other.headers.set('x-real-ip', '192.0.2.2');
+  assert.equal((await track.POST(other)).status, 400);
+  now += 60_000;
+  assert.equal((await track.POST(post(null))).status, 400);
+  assert.deepEqual(calls, []);
+});
+
 function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid', authError: unknown = null) {
   const calls: string[] = [];
   const deps: Record<string, unknown> = {
+    '@/lib/orders/orderStatus': { canShowShipping },
     '@/lib/supabase/server': { createClient: async () => ({ auth: {
       getUser: async () => ({ data: { user }, error: authError }),
     } }) },
@@ -57,10 +76,10 @@ function fixture(user: typeof buyer | null, orderEmail = 'buyer@example.invalid'
       cancelOrder: async () => { calls.push('cancel-refund'); return { success: true, status: 'completed', refundAmount: '33', refundCurrency: 'USD' }; },
     },
     '@/lib/orders/enrichment': { getOrderProgress: async () => {
-      calls.push('progress'); return { viewStatusMap: {}, artistOrdersMap: {}, artistStatusByOrderAndVendor: {} };
+      calls.push('progress'); return { preparation:new Map(),shipments:new Map() };
     } },
     '@/lib/orders/status': { aggregateWmsStatus: () => 'placed' },
-    '@/lib/shopify/order-utils': { splitOrderIntoVendorPackages: () => [] },
+    '@/lib/shopify/order-utils': { buyerDelivery: () => ({packages:[],wmsStatus:'placed',tracking:null,deliveredAt:null}) },
     '@/lib/shopify/storefront': { storefrontFetch: () => { throw Error('No variants in fixture'); } },
     '@/lib/orders/cancellationWindows': { getCancellationWindows: async () => new Map([['gid://shopify/Order/1', { cancel_until: new Date(Date.now() + 3600000).toISOString(), cancel_pending: false }]]) },
     '@/lib/coupon-config': { COUPONS_ENABLED: false, COUPON_CONFIG: { codePrefix: 'REVIEW-' }, generateCouponCode: () => { calls.push('coupon'); return 'fixture'; } },

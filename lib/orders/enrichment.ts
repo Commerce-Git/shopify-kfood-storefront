@@ -3,64 +3,60 @@ import type { MappedOrder } from '@/lib/shopify/admin';
 import { getArtistSlug } from '@/lib/artists';
 import { artistDirectory } from '@/lib/artist-directory';
 import { aggregateArtistStatus } from './status';
+import { canShowShipping } from './orderStatus';
+import type { BuyerShipment } from './shipments';
 
-async function readRows(table: 'order_status_view' | 'artist_orders', fields: string, column: string, ids: string[]) {
-  const rows = [];
+type Preparation = { shopify_order_id: string; artist_name: string | null; status: string | null };
+async function readPreparation(ids: string[]) {
+  const rows: Preparation[] = [];
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await supabaseAdmin.from(table).select(fields).in(column, ids)
-      .order(table === 'artist_orders' ? 'id' : 'shopify_id').range(offset, offset + 499)
-      .returns<Array<{ shopify_id: string; customer_status: 'placed' | 'crafting' | 'packaging' | 'shipped' | 'delivered'; delivered_at: string | null; shopify_order_id: string; artist_name: string | null; status: string | null }>>();
-    if (error) return { data: null, error };
-    if (data) rows.push(...data);
-    if (!data || data.length < 500) return { data: rows, error: null };
+    const { data, error } = await supabaseAdmin
+      .from('artist_orders')
+      .select('shopify_order_id,artist_name,status')
+      .in('shopify_order_id', ids)
+      .order('id')
+      .range(offset, offset + 499)
+      .returns<Preparation[]>();
+    if (error || !data) return [];
+    rows.push(...data);
+    if (data.length < 500) return rows;
   }
 }
 
+// Both order endpoints call this only after verifying the buyer and each Shopify order's email.
 export async function getOrderProgress(orders: MappedOrder[]) {
-    const shopifyIds = orders.map((o) => o.id);
-    const directory = orders.length ? artistDirectory() : null;
-    const viewStatusMap: Record<string, { customer_status: "placed" | "crafting" | "packaging" | "shipped" | "delivered"; delivered_at: string | null }> = {};
-    const artistOrdersMap: Record<string, string[]> = {};
-    const artistStatusByOrderAndVendor: Record<string, Record<string, string>> = {};
-
-    for (let offset = 0; offset < shopifyIds.length; offset += 100) {
-      const batch = shopifyIds.slice(offset, offset + 100);
-      // 1. Try querying unified order_status_view first
-      const { data: viewData, error: viewError } = await readRows('order_status_view', 'shopify_id, customer_status, delivered_at', 'shopify_id', batch);
-
-      if (!viewError && viewData && viewData.length > 0) {
-        for (const row of viewData) {
-          if (row.shopify_id && row.customer_status) {
-            viewStatusMap[row.shopify_id] = {
-              customer_status: row.customer_status,
-              delivered_at: row.delivered_at || null,
-            };
-          }
-        }
+  const preparation = new Map<string, Record<string, string>>();
+  const shipments = new Map<string, BuyerShipment[]>();
+  const ids = orders.filter(canShowShipping).map((o) => o.id);
+  const directory = ids.length ? artistDirectory() : null;
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const requested = new Set(batch);
+    const [prep, result] = await Promise.allSettled([
+      readPreparation(batch),
+      supabaseAdmin.rpc('buyer_shipments', { p_ids: batch }),
+    ]);
+    const lines = prep.status === 'fulfilled' ? prep.value : [];
+    const data = result.status === 'fulfilled' && !result.value.error ? result.value.data : null;
+    if (Array.isArray(data)) {
+      for (const id of batch) shipments.set(id, []);
+      for (const parcel of data as BuyerShipment[]) {
+        if (parcel && requested.has(parcel.orderId)) shipments.get(parcel.orderId)?.push(parcel);
       }
-
-      // 2. Query artist_orders for artist-specific crafting status
-      const { data: artistOrders, error: dbError } = await readRows('artist_orders', 'shopify_order_id, artist_name, status', 'shopify_order_id', batch);
-
-      if (!dbError && artistOrders) {
-        for (const row of artistOrders) {
-          const sId = row.shopify_order_id;
-          const aName = (row.artist_name || "").toLowerCase().trim();
-          const aSlug = getArtistSlug(row.artist_name || "");
-          const aStatus = (row.status || "").toLowerCase().trim();
-          if (aStatus === "cancelled") continue;
-
-          if (!artistOrdersMap[sId]) artistOrdersMap[sId] = [];
-          artistOrdersMap[sId].push(aStatus);
-
-          if (!artistStatusByOrderAndVendor[sId]) artistStatusByOrderAndVendor[sId] = {};
-          artistStatusByOrderAndVendor[sId][aName] = aggregateArtistStatus([artistStatusByOrderAndVendor[sId][aName] || aStatus, aStatus]);
-          if (aSlug) {
-            artistStatusByOrderAndVendor[sId][aSlug] = aggregateArtistStatus([artistStatusByOrderAndVendor[sId][aSlug] || aStatus, aStatus]);
-          }
-        }
-      }
+    } else {
+      console.warn('[orders] Parcel status unavailable. Showing verified Shopify dispatch only.');
     }
-
-    return { viewStatusMap, artistOrdersMap, artistStatusByOrderAndVendor, directory: await directory };
+    for (const row of lines) {
+      if (!requested.has(row.shopify_order_id)) continue;
+      const status = row.status?.toLowerCase().trim();
+      if (!status || status === 'cancelled' || !row.artist_name) continue;
+      const group: Record<string, string> = preparation.get(row.shopify_order_id) ?? Object.create(null);
+      const name = row.artist_name.trim().toLowerCase();
+      for (const key of [name, getArtistSlug(row.artist_name)]) {
+        if (key) group[key] = aggregateArtistStatus([group[key] || status, status]);
+      }
+      preparation.set(row.shopify_order_id, group);
+    }
+  }
+  return { preparation, shipments, directory: await directory };
 }

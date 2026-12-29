@@ -5,11 +5,11 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Our Story — Curated in Seoul, Made in Korea | Blank Seoul",
   description:
-    "Discover how Blank Seoul connects global shoppers with authentic Made in Korea lifestyle goods and design accessories, inspected in Seoul and dispatched direct from South Korea.",
+    "Discover how Blank Seoul connects global shoppers with authentic Made in Korea lifestyle goods and design accessories, made and shipped from South Korea.",
   openGraph: {
     title: "Our Story — Curated in Seoul, Made in Korea",
     description:
-      "Everyday design objects and lifestyle essentials, crafted with uncompromising Korean manufacturing standards and dispatched directly from Seoul.",
+      "Everyday design objects and lifestyle essentials, crafted with uncompromising Korean manufacturing standards and shipped from South Korea.",
     images: ["/assets/korean_silk_taegeukgi_luxury_texture.jpg"],
   },
 };
@@ -25,19 +25,19 @@ const PROTOCOL_STEPS = [
   },
   {
     step: "02",
-    title: "Seoul Hub 3-Stage Physical QC",
-    subtitle: "Barcode scanning & structural inspection in Seoul",
+    title: "Parcel Checks in Korea",
+    subtitle: "From the maker to our shipping team",
     description:
-      "Every single item arrives at our central Seoul fulfillment facility before international dispatch. Our team conducts barcode verification, physical inspection, stitching, and material finishing checks, ensuring flawless standards before clearing items for global export.",
-    tag: "Seoul Quality Hub",
+      "Makers prepare and pack their products for international shipping. Our team scans the items against the packing list and checks parcel weights before dispatch.",
+    tag: "Checked in Korea",
   },
   {
     step: "03",
-    title: "Tracked Korea Post Air Express",
-    subtitle: "Dispatched direct from Incheon to your doorstep",
+    title: "Tracked Korea Post Shipping",
+    subtitle: "A tracking number for each parcel",
     description:
-      "Orders are secured in custom protective packaging and dispatched directly from South Korea via Korea Post (K-Packet / EMS) with end-to-end international air tracking straight to your hands.",
-    tag: "Direct Air Express",
+      "We ship from South Korea via Korea Post K-Packet. Items from different makers may arrive separately.",
+    tag: "Korea Post K-Packet",
   },
 ];
 
@@ -73,9 +73,9 @@ const VALUE_PILLARS = [
         <path d="M22 2l-7 20-4-9-9-4 20-7z" />
       </svg>
     ),
-    title: "Direct Air Express Dispatch",
+    title: "Tracking for Each Parcel",
     description:
-      "All packages fly directly from South Korea with legitimate international tracking. Real-time visibility from our Seoul hub straight to your doorstep.",
+      "We ship from South Korea. Check each parcel in My Orders and follow its progress with Korea Post.",
   },
   {
     icon: (
@@ -101,7 +101,7 @@ export default function AboutPage() {
             "@type": "AboutPage",
             name: "Our Story — Blank Seoul",
             description:
-              "Discover how Blank Seoul connects global shoppers with authentic Made in Korea lifestyle goods and design accessories, inspected in Seoul and dispatched direct from South Korea.",
+              "Discover how Blank Seoul connects global shoppers with authentic Made in Korea lifestyle goods and design accessories, made and shipped from South Korea.",
             url: "https://blankseoul.com/about",
             publisher: {
               "@type": "Organization",
@@ -136,7 +136,7 @@ export default function AboutPage() {
             <span className="w-1.5 h-1.5 rounded-full bg-[#C25E38] animate-pulse shrink-0" />
             <span>🇰🇷 Made in Korea</span>
             <span className="text-white/40">&middot;</span>
-            <span>Dispatched Direct from Seoul</span>
+            <span>Shipped from South Korea</span>
           </div>
 
           {/* Main Headline with text-balance for mobile perfection */}
@@ -150,7 +150,7 @@ export default function AboutPage() {
 
           {/* Mission Subtitle */}
           <p className="text-sm sm:text-base md:text-lg text-white/85 max-w-2xl mx-auto leading-relaxed font-normal mb-8 sm:mb-10 text-pretty">
-            Everyday design objects and lifestyle essentials, crafted with uncompromising Korean manufacturing standards and dispatched directly from our Seoul hub to your door.
+            Everyday design objects and lifestyle essentials, crafted with uncompromising Korean manufacturing standards and shipped directly from South Korea.
           </p>
 
           {/* 3 Quick Proof Badges */}
@@ -160,7 +160,7 @@ export default function AboutPage() {
             </span>
             <span className="hidden sm:inline text-white/20">&middot;</span>
             <span className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-[#C25E38]">✈️</span> Tracked Korea Post Air Express
+              <span className="text-[#C25E38]">✈️</span> Tracked Korea Post Shipping
             </span>
             <span className="hidden sm:inline text-white/20">&middot;</span>
             <span className="flex items-center gap-1.5 sm:gap-2">
@@ -202,7 +202,7 @@ export default function AboutPage() {
                 &ldquo;We founded Blank Seoul with a singular vision: to bring the authentic, tactile excellence of South Korean manufacturing directly from our Seoul hub to design enthusiasts worldwide.&rdquo;
               </blockquote>
               <p>
-                <strong>Blank Seoul</strong> serves as that direct bridge. We curate exceptional domestic designers, verified makers, and certified manufacturers across Korea, barcode-verify and inspect every single piece in Seoul, and dispatch them directly via Korea Post Air Express straight to your hands.
+                At <strong>Blank Seoul</strong>, we bring together makers, designers and manufacturers from across Korea. Each parcel ships from South Korea with a Korea Post tracking number.
               </p>
             </div>
           </div>
@@ -254,7 +254,7 @@ export default function AboutPage() {
               The 3-Stage Authenticity &amp; Dispatch Protocol
             </h2>
             <p className="text-sm sm:text-base text-[#71717A] leading-relaxed">
-              From verified domestic production to your hands &mdash; how we guarantee every item is authentic Made in Korea and delivered safely across oceans.
+              From verified domestic production to your hands &mdash; how we select Korean-made products and prepare them for international shipping.
             </p>
           </div>
 
@@ -312,16 +312,16 @@ export default function AboutPage() {
             </div>
             <div className="lg:col-span-8 space-y-2.5 sm:space-y-3">
               <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-widest text-[#2E5A44] bg-[#F0F6F2] border border-[#D1E5D8] px-2.5 py-0.5 rounded-full inline-block">
-                Careful Hub Packaging
+                Packed in Korea
               </span>
               <h3
                 className="text-lg sm:text-2xl font-bold text-[#18181B] text-balance"
                 style={{ fontFamily: "var(--font-heading)" }}
               >
-                Every Order is Individually Inspected &amp; Packed in Korea.
+                Packed by the Maker. Checked in Korea.
               </h3>
               <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-                We take packaging as seriously as product selection. Every order is barcode-scanned at our central Korea facility, secured in high-grade shock-absorbent cushioning, and dispatched with official documentation confirming verified South Korean origin. Your items arrive safely and pristine.
+                The people who make your items pack them for the journey. Our shipping team checks the parcels before handing them to Korea Post. Once your order ships, you can find each tracking number in My Orders.
               </p>
             </div>
           </div>
@@ -391,7 +391,7 @@ export default function AboutPage() {
           </h2>
 
           <p className="text-sm sm:text-base text-white/70 max-w-xl mx-auto leading-relaxed">
-            Curated in Seoul and Made in Korea, inspected in our Korea hub, and delivered safely to your door with tracked international express.
+            Curated in Seoul, made in Korea and shipped with tracking from South Korea.
           </p>
 
           {/* Action-Oriented 1st-Person Dual Buttons (Mobile Thumb Ergonomics) */}
@@ -416,7 +416,7 @@ export default function AboutPage() {
           {/* Guarantee / Safe Shopping Bar */}
           <div className="pt-6 sm:pt-8 border-t border-white/10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-white/60 font-medium">
             <span>✓ South Korean Origin Guaranteed</span>
-            <span>✓ Tracked Korea Post Air Express</span>
+            <span>✓ Tracked Korea Post Shipping</span>
             <span>✓ 30-Day Safe Delivery Guarantee</span>
           </div>
         </div>

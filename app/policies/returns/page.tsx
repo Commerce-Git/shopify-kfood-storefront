@@ -95,7 +95,7 @@ export default function ReturnPolicyPage() {
 
       <h2>3. Lost or Delayed Package Resolution</h2>
       <p>
-        All orders include end-to-end barcode tracking via Korea Post and domestic postal partners (such as USPS in the US).
+        Use each parcel’s tracking number to check for updates from Korea Post and your local postal service.
         If your tracking shows no updates for 15 business days, or if it is marked as delivered but cannot be located, please contact us within <strong>30 days of shipment</strong>. We will directly handle the courier investigation and arrange a <strong>free expedited reshipment or full refund</strong>.
       </p>
 

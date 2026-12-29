@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { checkCatalogPerformance } from './catalog-performance.mjs';
+import { checkParcelTracking } from './parcel-tracking.mjs';
 import { checkOrderReview } from './order-review.mjs';
 import { checkCheckoutIntegrity } from './checkout-integrity.mjs';
 import { checkNewsletter } from './newsletter.mjs';
@@ -19,6 +20,7 @@ const stateFile = path.join(output, 'scenario');
 const callsFile = path.join(output, 'shopify-queries');
 fs.writeFileSync(callsFile, '');
 const setScenario = value => fs.writeFileSync(stateFile, value);
+const parcelMode = process.argv.includes('--parcels');
 const previewMode = process.argv.includes('--preview');
 const catalogMode = process.argv.includes('--catalog');
 assert.ok(!(previewMode && catalogMode), 'Run --preview and --catalog separately');
@@ -87,7 +89,7 @@ async function routeFixture(route) {
  if(url.includes('.supabase.co/rest/v1/storefront_customers'))return route.fulfill({json:{id:activeAccountUser.id,email:activeAccountUser.email,first_name:'Fixture'}});
  if(url.includes('.supabase.co/'))return route.fulfill({json:[]});
  if(new URL(url).pathname==='/api/cancellation-policy')return route.fulfill({json:{hours:policyHours}});
- if(new URL(url).pathname==='/api/orders')return ordersMode==='fail'?route.fulfill({status:503,json:{error:'Fixture outage'}}):route.fulfill({json:{orders:[accountOrder],isSubscribed:false}});
+ if(!parcelMode && new URL(url).pathname==='/api/orders')return ordersMode==='fail'?route.fulfill({status:503,json:{error:'Fixture outage'}}):route.fulfill({json:{orders:[accountOrder],isSubscribed:false}});
 
  if(url.endsWith('/api/market/cart-prices')) {
    const {country,ids}=route.request().postDataJSON();
@@ -479,6 +481,14 @@ await check('Direct and refreshed product links reserve the mobile footer for pu
       await page.getByRole('heading', { name: 'Review Pouch 1', exact: true }).first().waitFor();
       await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('#mobile-bottom-nav').count(), 0, url);
+      const shipping = await page.locator('#shipping-policies-content').innerText();
+      assert.match(shipping, /Preparation time varies by item/);
+      assert.doesNotMatch(shipping, /Order today to get by|end-to-end barcode/i);
+      if (prefix) {
+        assert.match(shipping, prefix === '/us'
+          ? /7–14 business days after dispatch/
+          : /Transit time depends on your destination/, url);
+      }
     }
   }
   assert.deepEqual(errors, []);
@@ -763,6 +773,9 @@ await check('Order list and details distinguish payment, cancellation, and shipp
     } else {
      assert.equal(await notice.count(), 0);
     }
+    const shippingActive = !cancelled && !['VOIDED', 'REFUNDED'].includes(financialStatus);
+    assert.equal(await page.locator('[aria-current="step"]').count(), shippingActive ? 1 : 0,
+     `${path} must only show delivery progress for active purchases (${financialStatus})`);
     if (path === detail) {
      assert.equal(await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).count(), label ? 0 : 1);
      assert.equal(await page.getByRole('heading',{name:'Items',exact:true}).count(), cancelled ? 0 : 1);
@@ -844,7 +857,10 @@ await check('Account switch discards a delayed previous order response and sign-
 }
 
 try {
-  if (catalogMode) {
+  if (parcelMode) {
+    await checkParcelTracking({check,page,context,goto,output,setScenario});
+    assert.equal(checkoutCalls,0);
+  } else if (catalogMode) {
     await checkCatalogPerformance({ check, page, goto, callsFile, variants, setScenario });
     assert.equal(checkoutCalls, 0);
   } else if (previewMode) {

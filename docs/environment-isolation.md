@@ -21,6 +21,140 @@
 작가가 개발 어드민에 등록한 상품은 테스트 DB에 저장된다. 검토와 승인을 거쳐 개발 Shopify에 공개하면 개발 홈페이지에서 확인할 수 있다.
 **코드를 배포해도 이 상품과 승인 기록은 운영으로 옮겨지지 않는다.**
 
+<a id="environment-management"></a>
+
+## 환경변수 관리
+
+**평소에는 각 프로젝트의 `.env.local`만 관리한다.** 실제 상품을 비교할 때만 같은 프로젝트의 `.env.live.local`을 사용한다. 배포 값은 각 Vercel 프로젝트에서 별도로 관리한다. 로컬 파일과 Vercel 사이에 자동 복사나 동기화는 없다.
+
+Vercel의 Development 설정에는 로컬 실행에 필요한 값이 일부만 있다. [`vercel env pull`](https://vercel.com/docs/cli/env)로 기존 `.env.local`을 덮어쓰지 않는다. [홈페이지의 판매 상태와 주소](#storefront-vercel-audit), [어드민의 팀 공유 변수와 운영 DB 연동](#admin-vercel-audit)을 함께 확인한다.
+
+| 작업 | 설정 | 홈페이지 | 어드민 | 데이터 |
+| --- | --- | --- | --- | --- |
+| `npm run dev` | `.env.local` | 3001 | 3003 | TEST DB · 개발 Shopify |
+| 로컬 `npm run build` → `npm start` | `.env.local` | 3001 | 3003 | TEST DB · 개발 Shopify |
+| `npm run prod` 또는 `npm run dev:prod` | `.env.live.local` | 3000 | 3002 | 운영 DB · 운영 Shopify |
+| 개발 배포 | Vercel Preview | [개발 홈페이지][front-preview] | [개발 어드민][admin-preview] | TEST DB · 개발 Shopify |
+| 운영 배포 | Vercel Production | [운영 홈페이지](https://blankseoul.com) | [운영 어드민][admin-live] | 운영 DB · 운영 Shopify |
+
+### 준비와 변경
+
+1. 새 작업 환경은 [연결값](#연결값)을 기준으로 테스트 설정부터 준비한다. 두 앱에 같은 환경의 Supabase URL·공개 키·서버 키, Shopify 앱 자격증명과 `REVALIDATE_SECRET`이 필요하다. DB 주소와 Shopify 스토어는 [환경별 연결](#환경별-연결)의 한 열에서 고른다. 키 본문은 Git·문서·로그에 남기지 않는다.
+2. 홈페이지는 `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ADMIN_API_URL`, `NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN`, `NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN`을 확인한다. 운영 확인용 사이트 주소는 `https://blankseoul.com`이고 문의 API는 로컬 어드민 3002번을 가리킨다.
+3. 어드민은 `NEXT_PUBLIC_BASE_URL`, `STOREFRONT_LOCAL_ORIGIN`, `STOREFRONT_URL`, `SHOPIFY_STORE_URL`, [`SHOPIFY_PUBLICATION_IDS`](#admin-상품-공개-채널--2026-10-03)를 확인한다. `NEXT_PUBLIC_APP_ENV`는 테스트 `development`, 운영 `production`이다. 테스트는 팝빌 테스트 모드와 우체국 DEV 접수를 사용한다. [배송 조회 설정](../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)은 어드민에만 둔다.
+4. 예전 환경에 `.env.production.local`이 남아 있으면 내용을 확인해 `.env.live.local`로 옮긴다. 새 파일이 이미 있으면 덮어쓰지 않는다. [Next.js가 자동으로 읽는 파일](https://nextjs.org/docs/app/guides/environment-variables#environment-variable-load-order) 중 `.env.local` 외에 `.env`, `.env.development`, `.env.production`, 그 두 환경의 `.local` 파일이 남으면 실행기가 중단된다. 운영 파일이 없어도 테스트 개발과 빌드는 가능하다.
+5. 환경 설정을 바꾸려면 실행 중인 서버를 종료하고 파일을 변경한 뒤 다시 시작한다. 공개 변수는 빌드에 포함되므로 변경 후 `npm run build`를 다시 실행한다. `npm start`는 로컬 테스트 빌드에서 기록한 ID와 현재 빌드 ID가 일치할 때만 시작한다.
+
+### 배포 전 확인
+
+[홈페이지 실행기](../scripts/run-next.mjs)와 [어드민 실행기](../../blank-seoul-admin/scripts/run-next.mjs)의 첫 줄에서 **TEST / PROD**를 확인한다. 필수값 누락, DB·스토어 불일치, 셸의 상충하는 연결값은 Next.js를 시작하기 전에 거절한다. 주소와 키 형식을 검사하며 실제 서비스의 인증 성공이나 키 소유권까지 보장하지 않는다.
+
+로컬 셸에 `VERCEL=1`이 남아 있으면 해제한 뒤 다시 실행한다. Vercel 빌드는 로컬 설정 파일 없이 주입된 변수를 사용한다. 어드민의 상품 링크와 캐시 갱신 주소는 같은 환경의 로컬 홈페이지 또는 해당 배포 주소를 사용한다. 개발은 `dev` Preview, 운영은 `https://blankseoul.com`이다.
+
+- `npm run dev`와 `npm run prod`는 모두 **현재 로컬 코드**로 개발 서버를 실행한다. `prod`는 운영 DB와 Shopify를 연결하며 커밋 전 수정도 반영한다. Next.js가 `Environments: .env.local`을 표시할 수 있다. 운영 파일에 없는 테스트 전용 변수는 시작할 때 빈 값으로 막는다.
+- **운영 연결은 읽기 전용이 아니다.** 주문·취소·정산·출고·발송 테스트는 모의 환경이나 테스트 대상으로 수행한다. 개발 환경에서도 메일 등 일부 외부 요청이 발생할 수 있다.
+- 어드민에서 `BYPASS_AUTH=true`를 사용하는 경우 로컬 테스트 개발 서버에서만 허용한다. 실제 로그인 시험은 `false`로 한다. 로컬 빌드와 시작은 인증 우회를 끄며 운영 파일에 `true`가 있으면 시작을 거절한다.
+- 한 저장소의 개발 서버 두 개는 Next.js 출력 경로를 공유한다. 서버를 종료하고 환경을 바꾼다. 브라우저에서 같은 호스트의 [쿠키는 포트로 구분되지 않으므로](https://www.rfc-editor.org/rfc/rfc6265#section-8.5) 테스트와 운영 확인에는 별도 프로필을 권장한다.
+
+| 기능 | `npm run dev` | `npm run prod` |
+| --- | --- | --- |
+| [홈페이지 문의 접수](../app/api/inquiries/proxyHelper.ts) | 로컬 어드민 3003 | 로컬 어드민 3002 |
+| [어드민에서 상품 열기](../../blank-seoul-admin/lib/config/publicPlatform.ts) | 로컬 홈페이지 3001 | 로컬 홈페이지 3000 |
+| [어드민에서 상품 캐시 갱신](../../blank-seoul-admin/lib/shopify/revalidate.ts) | 로컬 홈페이지 3001 | **배포된 운영 홈페이지** |
+
+문의 프록시는 개발 모드에서만 로컬 HTTP 주소를 허용한다. 로컬 `npm start`에서 로컬 HTTP 어드민으로 보내는 문의는 503으로 거절된다. 두 앱의 빌드와 문의 연동을 함께 검증하려면 고정 HTTPS 주소를 사용하는 Vercel Preview를 이용한다.
+
+<a id="storefront-vercel-audit"></a>
+
+### 홈페이지 Vercel 대조 · 2026-12-29
+
+홈페이지 Vercel 프로젝트에서 `NEXT_PUBLIC_CRISP_WEBSITE_ID`와 `NEXT_PUBLIC_CANCEL_WINDOW_HOURS`를 삭제했다. 현재 로컬 코드와 두 배포의 커밋 `9835fbce7`에서 실행 코드 참조가 없었다. 주문 취소 가능 시간은 [정책 API](../app/api/cancellation-policy/route.ts)에서 읽는다.
+
+**삭제 후 등록 건수는 27건에서 25건으로 줄었다.** 한 항목이 여러 환경에 적용될 수 있다. [브랜치별 우선순위](https://vercel.com/docs/environment-variables#preview-environment-variables)를 반영한 결과는 아래와 같다. Vercel Development와 홈페이지에 연결된 팀 공유 변수는 각각 0건이다.
+
+| 로컬 파일과 비교한 대상 | 로컬 항목 | Vercel 적용 항목 | 값 일치 | 값 차이 | Secret 값 확인 불가 | 로컬 빈 값·원격 미등록 | 원격 전용 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `.env.local` ↔ Preview (`dev`) | 15 | 15 | 7 | 3 | 4 | 1 | 1 |
+| `.env.live.local` ↔ Production (`main`) | 15 | 14 | 7 | 2 | 5 | 1 | 0 |
+
+**확인한 연결**
+
+- 각 환경에서 Supabase URL·공개 키·서버 키, Shopify 스토어 도메인·Storefront 토큰, `REVALIDATE_SECRET`이 대응하는 로컬 파일과 일치했다. 이 여섯 값은 테스트와 운영 사이에서 모두 분리돼 있다. 어드민의 해당 환경과도 DB 주소·스토어 도메인·캐시 갱신 키가 일치했다.
+- `NEXT_PUBLIC_ADMIN_API_URL`은 로컬 3003·3002와 배포된 어드민 HTTPS 주소로 구분된다. `NEXT_PUBLIC_SITE_URL`은 로컬 개발에서 3001, Preview에서 고정 HTTPS 주소를 사용하고 운영은 양쪽 모두 `https://blankseoul.com`이다. 배포된 두 앱의 상호 참조 주소와 도메인이 맞았다. `ADMIN_API_PROTECTION_BYPASS`는 홈페이지의 `dev` Preview에만 등록돼 있다. 보호 키의 실제 인증은 시험하지 않았다.
+- `UNSUBSCRIBE_SECRET`은 Preview와 로컬 개발 값이 같았다. Production의 이 키와 양쪽의 `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`, `RESEND_API_KEY`, `CRON_SECRET`은 [Vercel Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables)으로 등록돼 원문 일치 여부를 확인할 수 없다. 반면 Supabase 서버 키와 캐시 갱신 키는 권한이 있으면 읽을 수 있는 Config다. 다음 키 교체 시 Secret 전환을 검토한다.
+
+**유지하기로 한 차이와 후속 확인**
+
+1. **판매 상태** · [`NEXT_PUBLIC_STORE_LAUNCH_STATUS`](../lib/constants.ts)는 두 로컬 파일에서 `live`로 유지해 구매 버튼을 표시한다. Vercel Preview와 Production은 모두 `preview`로 오픈 대기 화면을 유지한다. `npm run prod`에서는 [운영 Shopify 결제](../app/cart/_hooks/useCartCheckout.ts)로 진입할 수 있으므로 구매 시험은 테스트 환경에서 진행한다.
+2. **예약 작업 인증** · 로컬의 `CRON_SECRET`은 환경별로 다르고 홈페이지 Vercel은 한 항목을 Preview와 Production에 함께 사용한다. 두 앱의 인증 설정을 유지했다. 홈페이지 Vercel에 예약이 없으며, 확인한 cron-job.org 계정에서 활성화된 작업 2개는 모두 운영 어드민을 호출한다. 키를 분리할 때는 [예약 작업](../app/api/cron/marketing.ts)과 [작가 신상품 알림](../app/api/artists/broadcast/route.ts)의 다른 호출자도 확인한다.
+3. **메일 이벤트 수신** · `RESEND_WEBHOOK_SECRET`은 두 로컬 파일에서 비어 있고 Vercel 양쪽에도 없다. 현재 [웹훅 처리기](../app/api/webhooks/resend/route.ts)는 이때 503을 반환한다. 로컬의 [발송 전용 키](https://resend.com/docs/api-reference/errors)로는 웹훅 등록 내역을 조회할 수 없었다. 반송·스팸 신고 처리를 도입할 때 해당 엔드포인트의 [Resend 서명 키](https://resend.com/docs/dashboard/webhooks/verify-webhooks-requests)를 확인한다.
+
+**검증 결과** · 나머지 25건(Config 20건, Secret 5건)의 조회 가능한 정보가 삭제 전후 동일했다. 홈페이지 변수 삭제 시 두 프로젝트의 로컬 환경 파일 4개와 어드민 Vercel 설정은 변경하지 않았다. 홈페이지 단위 테스트 177개와 어드민 환경 분리 테스트 7개가 통과했다.
+
+홈페이지 `dev`와 `main` 모두 기존 배포 ID와 READY 상태를 유지했다. [Vercel 설정 변경은 다음 배포부터 적용된다](https://vercel.com/docs/environment-variables). 별도 배포나 DB 변경, 결제, 외부 발송은 수행하지 않았다.
+
+<a id="admin-vercel-audit"></a>
+
+### 어드민 Vercel 공유 변수 정리 · 2026-12-29
+
+어드민의 Vercel Development에 운영 DB 접속 정보와 Shopify 주소가 들어오던 경로를 제거했다. [팀 공유 변수 8개를 어드민에서 연결 해제](https://vercel.com/docs/environment-variables/shared-environment-variables)하고 팀 원본 8개를 보존했다. 아래 수치는 공유 연결을 해제한 직후의 기록이다. 이후 [문의 실시간 설정 2건](#inquiry-kakao-settings)을 추가로 삭제했다.
+
+| 어드민 설정 | 해제 전 | 해제 후 | 확인한 내용 |
+| --- | ---: | ---: | --- |
+| 팀 공유 변수 연결 | 8 | 0 | 팀 원본은 어느 프로젝트에도 연결되지 않음 |
+| Vercel Development | 13 | 5 | Supabase·Shopify·구형 관리자 로그인 변수 없음 |
+| Preview (`dev`) | 48 | 46 | 테스트 DB와 개발 Shopify 유지 |
+| Production (`main`) | 60 | 58 | 운영 DB와 운영 Shopify 유지 |
+
+Preview와 Production에서는 프로젝트에 직접 등록된 값이 팀 공유 값보다 우선한다. 그래서 두 배포 환경에서 빠진 항목은 과거 로그인에 쓰던 `ADMIN_USERNAME`과 `ADMIN_PASSWORD`뿐이다. 현재 [본사 관리자 인증](../../blank-seoul-admin/proxy.ts)은 Supabase 세션과 [관리자 권한](../../blank-seoul-admin/lib/security/roles.ts)을 확인한다.
+
+- **DB와 Shopify** · `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SHOPIFY_STORE_URL`, `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`은 각 배포 환경의 프로젝트 설정에서 관리한다. 해제 전후 6개씩을 어드민의 `.env.local`과 `.env.live.local`에 각각 대조해 12개 모두 일치했다.
+- **운영 Supabase 연동** · `STORAGE_*`와 `NEXT_PUBLIC_STORAGE_*` 15건은 [Vercel Marketplace](https://vercel.com/docs/marketplace-storage)가 관리한다. 운영 DB 연결을 유지했고 15건 모두 같은 연동에 속하는지 확인했다. 로컬 파일에 복사할 필요가 없다.
+- **다음 배포 시 확인** · 현재 어드민 배포 커밋 `999011748`은 `TRACK17_API_KEY`와 `TRACK17_WEBHOOK_SECRET`을 사용한다. 우체국 전환 코드가 두 환경에 배포되면 사용 여부를 다시 확인한다. 카카오 알림톡 설정과 예약 작업 인증키도 유지했다.
+
+**검증 결과** · 어드민 85건과 홈페이지 25건의 조회 가능한 설정, 로컬 환경 파일 4개, 두 앱의 배포 4건은 변경되지 않았다. 인증·환경 분리·Shopify·알림 관련 어드민 테스트 78개가 통과했다. Git push, 재배포, DB 변경, 키 교체는 진행하지 않았다.
+
+<a id="inquiry-kakao-settings"></a>
+
+### 문의 알림과 카카오 로그인 설정 · 2026-12-30
+
+어드민에서 사용하지 않는 `INQUIRY_REALTIME_ENABLED`를 삭제했다. 로컬 `.env.local`은 59건에서 58건, `.env.live.local`은 54건에서 53건으로 줄었다. 각 파일에서 해당 한 줄만 제거하고 파일 권한을 유지했다.
+
+**어드민 Vercel 직접 등록은 85건에서 83건으로 줄었다.** Preview와 Production에서 각각 한 건을 삭제했다. 환경별로 적용되는 이름은 Development 5개, 일반 Preview 43개, `dev` Preview 45개, Production 57개다. 홈페이지는 25건 그대로다.
+
+현재 작업 코드와 배포된 코드(홈페이지 `9835fbce7`, 어드민 `999011748`)에서 Vercel 등록 이름을 대조했다. 홈페이지 25건 모두, 어드민 83건 중 59건은 양쪽 버전에서 참조한다. 어드민의 나머지는 운영 Supabase 연동 15건, 배포 버전에서만 쓰는 17TRACK 2건, 카카오 로그인 설정 7건이다.
+
+| 어드민 항목 | 실제 동작 | 관리 방법 |
+| --- | --- | --- |
+| `INQUIRY_REALTIME_ENABLED` | 12월 17일 어드민 변경(`88f843ad`) 이후 [문의 실시간 연결](platform-analysis/INQUIRY_DELIVERY.md#inquiry-realtime)은 이 값을 읽지 않는다. | 로컬·Vercel에서 삭제했다. 새 환경에도 등록할 필요가 없다. |
+| `INQUIRY_EMAIL_ENABLED` | [고객 답변 이메일 발송](../../blank-seoul-admin/app/api/cron/send-inquiry-emails/route.ts)을 제어한다. 로컬 두 환경과 Vercel Preview·Production 모두 `false`다. | 유지한다. 문의창 갱신과 무관하며, 발송을 끈 상태에서도 답변이 대기열에 쌓일 수 있다. |
+| `KAKAO_APP_ID`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY` | [작가 로그인](../../blank-seoul-admin/app/artist/page.tsx)은 [Supabase의 Kakao 설정](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)을 사용한다. 앱에서 네 이름을 직접 참조하지 않는다. | 기존 등록은 보존한다. [Vercel Secret](https://vercel.com/docs/environment-variables/sensitive-environment-variables)을 해제하거나 복사하지 않는다. 카카오 알림톡은 별도 설정이다. |
+
+**삭제 후 확인** · 어드민 83건과 홈페이지 25건의 조회 가능한 설정이 삭제 전과 일치했다. Secret 원문은 비교하지 않았다. 홈페이지 단위 테스트 177개와 어드민 문의·인증·환경 관련 테스트 112개가 통과했다. 실시간 수신, 연결 실패 시 정기 조회 복구, 이메일 발송 제어는 모의 환경에서 검증했다. 두 앱의 기존 배포 4건은 ID와 READY 상태, 각 사이트의 첫 HTTP 응답 코드가 유지됐다. 재배포는 하지 않았으며 [삭제한 설정은 다음 배포부터 반영된다](https://vercel.com/docs/environment-variables).
+
+**카카오 로그인 확인 범위** · 12월 29일 개발·운영 Supabase 모두 카카오 로그인 요청에 카카오 인증 주소로 302 응답을 보냈다. 각 응답의 앱 식별자는 해당 로컬 REST API 키와 일치했고, 인증 후 돌아갈 주소는 해당 Supabase 프로젝트였다. 카카오에 로그인하거나 [작가 페이지 복귀](../../blank-seoul-admin/app/api/auth/callback/route.ts)까지 실제 계정으로 검증하지 않았다.
+
+### 주문 도구와 로그인 로그 · 2026-12-30
+
+어드민의 [주문 CLI](../../blank-seoul-admin/scripts/cli.ts)와 [주문 진단](../../blank-seoul-admin/scripts/debug-orders.ts)은 실행 전에 TEST 연결을 확인한다. 상충하는 운영 셸 설정이 있으면 외부 요청 전에 중단한다. [DB 구조 확인](../../blank-seoul-admin/DB_migration/README.md#기존-비교-스크립트의-범위)은 기본적으로 TEST의 API 명세만 조회한다.
+
+[어드민 로그인 콜백](../../blank-seoul-admin/app/api/auth/callback/route.ts)에서 카카오 응답 원문, 실명·전화번호, 계정 ID와 프로필 변경값을 로그에 남기던 출력을 제거했다. [모의 시험](../../blank-seoul-admin/tests/unit/oauth-callback.test.ts)으로 정상 연결, 이미 정보가 채워진 계정, 인증 실패와 프로필 조회 실패를 확인했다. 실제 계정으로 로그인한 결과는 [개발 배포 후 확인](platform-analysis/VALIDATION.md#dev-release-20261230)한다.
+
+<a id="environment-review"></a>
+
+### 환경 격리 적용 · 2026-12-29
+
+- 이전에는 일반 빌드가 운영 파일을 자동으로 읽을 수 있었고, 운영 실행에서는 빠진 값을 테스트 파일에서 채울 수 있었다. 운영 파일명을 변경하고 로컬 명령별 연결 대상을 고정했다. 로컬에서 홈페이지의 미사용 Crisp·취소 시간 설정, 어드민의 이전 17TRACK 인증 설정을 정리했다. 과거 점검 기록의 `.env.production.local`은 당시 이름이다.
+- [어드민 공통 설정](../../blank-seoul-admin/scripts/shared/script-environment.mjs)으로 DB 검증·정산 엑셀 시험의 운영 파일 대체 경로를 제거했다. 별도 백업·복구와 스키마 비교는 [어드민 운영 절차](../../blank-seoul-admin/doc/scale_10k_operations/03_SECURITY_AND_DISASTER_RECOVERY.md#4-자격증명-및-백업)를 따른다. SQL 원본은 유지했다.
+- 두 앱의 `npm run test:unit`에서 설정 누락, 다른 환경의 조합과 키, 셸 충돌, 운영 전용 실행, 이전 빌드 차단, Vercel 변수 전달을 검사한다. [홈페이지 시험](../tests/unit/local-environment.test.ts) · [어드민 시험](../../blank-seoul-admin/tests/unit/local-environment.test.ts) · [어드민 도구 시험](../../blank-seoul-admin/tests/unit/script-environment.test.ts).
+- 운영 파일 없이 두 앱을 임시 복사본에서 빌드했다. 모의 설정과 외부 통신을 막은 임시 서버에서 각 앱의 `dev`·`prod`·`start`를 실행해 서버와 공개 변수의 대상 및 테스트 전용 값 차단을 확인했다. 실제 Vercel 설정·배포와 운영 서비스 요청은 이 시험에 포함하지 않았다.
+
+#### 관리 방식을 선택한 근거
+
+최초 점검에서 Vercel Development에 직접 등록된 변수는 홈페이지 1개, 어드민 5개였다. 이후 [홈페이지 미사용 변수 삭제](#storefront-vercel-audit)와 [어드민 팀 공유 변수 연결 해제](#admin-vercel-audit)를 마친 뒤 Development에 남은 항목은 홈페이지 0개, 어드민 5개다. 두 앱의 Preview·Production에서 Supabase 서버 키와 캐시 갱신 키는 `Config`로 표시됐다. 배포 권한을 정리할 때 [민감값 관리](https://vercel.com/docs/environment-variables/sensitive-environment-variables)와 앱별 키 교체 절차를 별도로 검토한다.
+
+별도 비밀관리 서비스 도입이나 [Vercel 공유 변수](https://vercel.com/docs/environment-variables/shared-environment-variables) 전환은 보류했다. 여러 개발자에게 값을 반복해서 배포하거나 키 교체 작업이 늘 때 재검토한다. 동시 실행이 필요해질 때는 앞서 임시 환경에서 확인한 Next.js 잠금과 브라우저 쿠키의 공유 범위를 함께 검증한다.
+
 <a id="cli-identity"></a>
 
 ### Vercel CLI 계정 확인
@@ -38,8 +172,7 @@ npx vercel project ls --global-config "$HOME/.config/vercel-blank-seoul"
 
 - Preview도 운영용으로 빌드한다. `NODE_ENV`나 특정 DB 주소로 업무 기능을 켜고 끄지 않는다.
   환경에 따라 연결 대상·인증 정보·웹훅 수신 주소와 테스트 도구를 구분한다.
-- 로컬 개발은 `npm run dev`를 사용한다(어드민 3003, 홈페이지 3001).
-  **`npm run dev:prod`는 로컬에서도 운영 설정을 읽는다**(어드민 3002, 홈페이지 3000). 변경 전 실제 DB와 스토어를 확인한다.
+- 로컬에서 운영 연결을 확인할 때는 [환경변수 관리](#environment-management)를 먼저 확인한다. 운영 연결용 개발 서버는 어드민 3002, 홈페이지 3000을 사용한다.
 - [HS 원문 분석](../../blank-seoul-admin/doc/hscode/HS_CLASSIFICATION_DESIGN.md)은 로컬에서 실행한다. 결과는 해당 환경의 어드민에서 검토하고 승인한다.
 - 개발 환경에서도 [카카오 알림톡](../../blank-seoul-admin/doc/notifications/KAKAO_POPBILL_SETUP_AND_OPERATIONS_GUIDE.md)과 이메일이 실제로 발송될 수 있다.
   기능 검증에는 모의 발송을 사용하고 실제 작가·고객에게 알림을 보내지 않는다.
@@ -140,7 +273,7 @@ Admin 서버의 `SHOPIFY_PUBLICATION_IDS`는 쉼표로 구분한 판매 채널 G
 | Admin 환경 | 스토어 | 공개 대상 Publication ID (각 값에 `gid://shopify/Publication/` 접두사) |
 | --- | --- | --- |
 | `.env.local` / Vercel Preview | `blank-seoul-dev.myshopify.com` | `225834336434`, `225834369202`, `225834401970`, `225834533042` |
-| `.env.production.local` / Vercel Production | `tv7r0x-zn.myshopify.com` | `293098946872`, `293098979640`, `295843135800`, `298715676984` |
+| `.env.live.local` / Vercel Production | `tv7r0x-zn.myshopify.com` | `293098946872`, `293098979640`, `295843135800`, `298715676984` |
 
 테스트 Headless 채널은 `Blank Seoul Dev Headless` (`225834533042`), 운영은 `kfood-storefront` (`295843135800`)다. 새 채널을 임의로 모두 공개하지 않으며 위 설정은 기존 운영 네 채널 정책과 테스트 대응 채널을 명시한다. 스토어/채널 변경 시 목록을 함께 변경해야 한다. Storefront 프로젝트에는 이 서버 변수를 추가하지 않는다.
 
@@ -162,7 +295,7 @@ Admin 서버의 `SHOPIFY_PUBLICATION_IDS`는 쉼표로 구분한 판매 채널 G
 | `NEXT_PUBLIC_ADMIN_API_URL` | `http://localhost:3003` | 같은 환경의 Admin Preview origin | 운영 Admin origin |
 | `NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN` / `NEXT_PUBLIC_SHOPIFY_STOREFRONT_TOKEN` | 개발 스토어 도메인 / 공개 토큰 | 개발 스토어 도메인 / 공개 토큰 | 운영 스토어 도메인 / 공개 토큰 |
 | `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET` | 설치된 앱 자격증명 | 설치된 앱 자격증명 | 설치된 앱 자격증명 |
-| Supabase URL / anon key / service role key | 테스트 프로젝트 | 테스트 프로젝트 | 운영 프로젝트 |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / 서버 전용 `SUPABASE_SERVICE_ROLE_KEY` | 테스트 프로젝트 | 테스트 프로젝트 | 운영 프로젝트 |
 | `UNSUBSCRIBE_SECRET` | 개발 전용 키 | Preview 전용 키 | 운영 키 유지 |
 
 같은 Shopify 앱을 두 스토어에 설치했다면 앱 자격증명은 같아도 된다. Storefront 공개 토큰은 각 스토어에서 발급한 것을 사용한다. 앱 Secret, service role key, 수신거부 키는 브라우저 공개 변수로 만들지 않는다.
@@ -216,7 +349,7 @@ Site URL은 기본 복귀 주소, Redirect URLs는 코드가 지정한 복귀 �
 
 **Google Secret 로컬 보관:** 사용자 요청으로 Admin `.env.local`과 `.env.production.local`에 서버 전용 `GOOGLE_OAUTH_CLIENT_SECRET`을 저장했다. 두 파일은 Git에서 제외되고 권한 600이며 `.env.example`에는 이름만 주석으로 추가했다. 이 변수는 애플리케이션 실행 코드에서 사용하지 않는 Supabase 설정 관리용 참고값이다. Vercel에 등록하거나 프론트로 공개할 필요가 없다. `.env.local`은 테스트 Provider에 적용된 새 값, `.env.production.local`은 아직 운영에 적용하지 않은 새 값의 보관이라는 주석을 넣었다. 파일 수정은 원격 Supabase 설정을 자동 변경하지 않는다. 새 Secret의 원문은 이 문서에 기록하지 않는다.
 
-**운영 Google Secret 교체 후속 상태:** 사용자 교체 요청으로 운영 Supabase의 `external_google_secret`만 로컬에 보관한 새 원본값으로 PATCH했다. 다른 운영 Auth 필드가 변경되지 않음을 재조회했고, 운영·테스트 authorize/PKCE의 302→Google 및 각 Supabase callback을 확인했다. Google token endpoint에 잘못된 시험 authorization code를 전송한 비교 검사에서 새 Secret은 `invalid_grant`, 잘못된 Secret 대조군은 `invalid_client`를 반환했다. 이는 새 자격증명 수락 근거이며 실제 계정 로그인·세션 교환 완료 증거는 아니다. Supabase 조회 API의 보호된 Secret 응답은 서로 달라 원문 저장값 일치 검증에 사용하지 않았다. 위의 운영 미적용 기록은 교체 전 상태이며, 현재 `.env.production.local` 주석도 적용 완료로 갱신했다. Vercel 재배포는 필요 없다.
+**운영 Google Secret 교체 후속 상태:** 사용자 교체 요청으로 운영 Supabase의 `external_google_secret`만 로컬에 보관한 새 원본값으로 PATCH했다. 다른 운영 Auth 필드가 변경되지 않음을 재조회했고, 운영·테스트 authorize/PKCE의 302→Google 및 각 Supabase callback을 확인했다. Google token endpoint에 잘못된 시험 authorization code를 전송한 비교 검사에서 새 Secret은 `invalid_grant`, 잘못된 Secret 대조군은 `invalid_client`를 반환했다. 이는 새 자격증명 수락 근거이며 실제 계정 로그인·세션 교환 완료 증거는 아니다. Supabase 조회 API의 보호된 Secret 응답은 서로 달라 원문 저장값 일치 검증에 사용하지 않았다. 위의 운영 미적용 기록은 교체 전 상태이며, 당시 운영 설정 파일의 주석도 적용 완료로 갱신했다. Vercel 재배포는 필요 없다.
 
 **실제 로그인 후속 확인:** 사용자가 dev Preview와 운영 Google 관리자 로그인의 성공을 각각 확인했다. 기존 Secret 비활성화/삭제는 아직 수행하지 않았다.
 
@@ -231,9 +364,9 @@ Site URL은 기본 복귀 주소, Redirect URLs는 코드가 지정한 복귀 �
 
 ## 적용과 확인 순서
 
-1. `.env.example`을 기준으로 Vercel의 Preview/Production 값을 각각 대조한다. Preview의 `NEXT_PUBLIC_SITE_URL`에는 고정 Preview 프론트 주소를, `NEXT_PUBLIC_ADMIN_API_URL`에는 고정 Preview Admin 주소를 넣는다. Preview의 `UNSUBSCRIBE_SECRET`, `CRON_SECRET`, `REVALIDATE_SECRET`은 운영과 분리하고, 재검증 키는 같은 환경의 Admin과 맞춘다.
+1. [연결값](#연결값)을 기준으로 Vercel의 Preview와 Production 설정을 각각 대조한다. Preview의 `NEXT_PUBLIC_SITE_URL`에는 고정 Preview 프론트 주소를, `NEXT_PUBLIC_ADMIN_API_URL`에는 고정 Preview Admin 주소를 넣는다. Preview의 `UNSUBSCRIBE_SECRET`, `REVALIDATE_SECRET`은 운영과 분리하고, 재검증 키는 같은 환경의 Admin과 맞춘다. `CRON_SECRET`은 [예약 작업 호출자 확인](#storefront-vercel-audit) 후 분리한다.
 2. Git push 및 배포 후 개발 상품 조회, 로그인 복귀, 작가 페이지에서 공개 상품 열기, 테스트 이메일의 링크 주소와 수신거부 반영 DB를 확인한다. Vercel 배포 보호가 서버 간 문의 요청을 차단하지 않는지도 확인한다.
-3. `NEXT_PUBLIC_STORE_LAUNCH_STATUS=preview`는 구매 기능을 끄는 값이며 Vercel Preview라는 배포 유형과 다르다. 개발 스토어·테스트 결제 연결 확인 후 구매 시험 환경에서만 `live`로 설정하고 다시 빌드한다. 이번 코드 변경은 판매 상태를 바꾸지 않는다.
+3. [판매 상태](#storefront-vercel-audit)는 Vercel 배포 유형과 독립적으로 설정한다. 결제 흐름은 `npm run dev`에서 개발 스토어와 테스트 결제 연결을 확인한 뒤 시험한다.
 4. `RESEND_API_KEY`가 있으면 실제 메일이 발송될 수 있다. 시험은 지정된 테스트 수신자로 진행한다. 운영 고객 데이터 복제 및 외부 발송 시험은 이번 검증에 포함하지 않는다.
 
 ## 검증 범위
@@ -243,9 +376,11 @@ Site URL은 기본 복귀 주소, Redirect URLs는 코드가 지정한 복귀 �
 
 ## 2026-09-30 로컬 환경변수 보완
 
+아래 9~10월 표는 당시 설정 기록이다. 문의 실시간 연결은 [12월 변경 이후 기준](#inquiry-kakao-settings)을 따른다.
+
 사용자가 운영·테스트 DB의 문의 SQL 적용과 배포 성공을 보고했다. 이 절은 그 이후 로컬 환경변수 정리와 추가 코드 보완이며, 기존 Vercel 배포에 자동 반영된 변경이 아니다.
 
-| Admin 변수 | `.env.local` | `.env.production.local` |
+| Admin 변수 | `.env.local` | `.env.live.local` (현재 이름) |
 | --- | --- | --- |
 | `NEXT_PUBLIC_BASE_URL` | `http://localhost:3003` | `http://localhost:3002` |
 | `STOREFRONT_LOCAL_ORIGIN` (2026-12-16 변경) | `http://localhost:3001` | `http://localhost:3000` |
@@ -259,7 +394,7 @@ Site URL은 기본 복귀 주소, Redirect URLs는 코드가 지정한 복귀 �
 
 - Admin/Storefront의 테스트 `REVALIDATE_SECRET`·`CRON_SECRET`을 환경 내에서 일치시키고 운영과 분리했다. 운영에 이미 있던 키는 유지했다. Admin 운영 파일에 없던 `CRON_SECRET`은 기존 운영 프론트의 값과 맞췄다.
 - 테스트 Admin의 `PIPELINE_SECRET`을 운영과 분리했다. Admin 양쪽에 서로 다른 `POPBILL_WEBHOOK_SECRET`을 생성했다. 실제 값은 Git 제외된 각 `.env` 파일에서 관리하며 문서·로그에 복사하지 않는다.
-- `.env.production.local`에 `BYPASS_AUTH=false`를 명시했다. `.env.local`의 기존 로컬 인증 우회는 유지했으므로 실제 권한 시험 때에는 `false`로 바꾸고 로그인한다. 쉘에서 이미 설정한 환경변수는 로컬 dotenv보다 우선할 수 있다.
+- `.env.production.local`에 `BYPASS_AUTH=false`를 명시했다. `.env.local`의 기존 로컬 인증 우회는 유지했으므로 실제 권한 시험 때에는 `false`로 바꾸고 로그인한다. 현재 [로컬 실행기](#environment-management)는 셸과 파일의 주요 연결값이 다르면 중단한다.
 - 당시에는 Shopify·팝빌의 서버/화면 변수를 맞췄다. 2026-10-01에는 공개 중복 변수 두 개를 제거하고 서버 기준값을 화면에 전달하도록 변경했다. 로컬 팝빌 테스트 모드는 유지했다.
 - Shopify 앱 자격증명 및 Resend·우체국·팝빌 등의 공급자 키는 임의로 교체하지 않았다. 공급자 키 공유 여부만으로 외부 부수효과까지 완전히 격리됐다고 판정하지 않는다.
 
@@ -300,21 +435,21 @@ Site URL은 기본 복귀 주소, Redirect URLs는 코드가 지정한 복귀 �
 | 프론트 `NEXT_PUBLIC_STORE_LAUNCH_STATUS` | `preview` | `preview` |
 | DB·Shopify·상호 연결 주소 | 개발 스토어·테스트 DB·고정 Preview 주소 | 운영 스토어·운영 DB·운영 주소 |
 
-Production이라는 배포 이름이 모든 기능의 실제 처리를 의미하지 않는다. 판매 공개·메일·팝빌·배송은 각각 독립적으로 관리한다. `EPOST_USE_PROD`가 없으면 새 코드에서 실제 접수를 허용하지 않으므로, 실제 배송 사용 여부를 확인한 뒤 운영 배포해야 한다. 로컬 `.env.production.local`의 팝빌은 기존 `true`, 우체국은 `false`를 유지했다. 운영 DB를 보는 로컬 실행과 실제 외부 처리는 별개다.
+Production이라는 배포 이름이 모든 기능의 실제 처리를 의미하지 않는다. 판매 공개·메일·팝빌·배송은 각각 독립적으로 관리한다. `EPOST_USE_PROD`가 없으면 새 코드에서 실제 접수를 허용하지 않으므로, 실제 배송 사용 여부를 확인한 뒤 운영 배포해야 한다. 당시 운영 파일의 팝빌 테스트 모드와 우체국 운영 접수는 각각 `true`, `false`였다. 이후 팝빌 테스트 모드는 `false`로 바뀌었다. 운영 DB를 보는 로컬 실행과 실제 외부 처리는 별개다.
 
 ### 파일 관리와 선택 기능
 
-양쪽 `.env.example`과 실제 로컬 파일은 기본 연결, 주소, 기능 모드, 선택 기능으로 묶었다. 예제의 주석 항목을 전부 Vercel에 등록할 필요는 없다. 빈 로컬 placeholder는 기능 설정 완료를 의미하지 않으며 Vercel에 업로드하지 않았다.
+당시 로컬 설정을 기본 연결, 주소, 기능 모드, 선택 기능으로 묶었다. 빈 값은 Vercel에 업로드하지 않았다. 현재 설정 위치는 [환경변수 관리](#environment-management)를 따른다.
 
 - `CRON_SECRET`과 `PIPELINE_SECRET`은 기존 외부 호출자 인증 때문에 유지했다. 문의 메일 worker를 켤 때는 `CRON_SECRET`과 실제 스케줄러 호출을 함께 설정한다. 다른 worker의 인증 우선순위에도 영향을 주므로 한쪽 값만 추가/교체하지 않는다.
 - 팝빌·Resend webhook secret, 알림톡 템플릿, 배송 사업자/승인 정보는 기능을 사용할 때 발신 측과 함께 설정한다. 이번 작업은 공급자 콘솔 연결을 완료하지 않았다. 팝빌 콜백의 proxy 인증 경로 문제도 별도 확인 대상이다.
 - `STORAGE_*` integration 값, Kakao 설정 등은 외부 사용 여부가 확인되지 않아 보존했다. 앱 직접 참조 없음만으로 공급자 연결을 삭제하지 않았다.
 - `NEXT_PUBLIC_APP_ENV`는 로컬 연결 환경 표시로 유지한다. Vercel에서는 기본 `VERCEL_ENV`를 사용하며 별도 등록하지 않는다.
-- Supabase 공개/서버 키, Shopify Storefront/Admin 자격증명, 문의 실시간/메일 플래그, 서로 다른 용도의 서명 키는 통합하지 않는다.
+- Supabase 공개/서버 키, Shopify Storefront/Admin 자격증명, 서로 다른 용도의 서명 키는 통합하지 않는다. [문의 답변 이메일](#inquiry-kakao-settings)은 별도로 관리한다.
 
 ### 다음 배포
 
-1. 양쪽 코드와 예제·문서를 함께 커밋하고 사용자가 push한다. 실제 `.env.local`, `.env.production.local`은 Git 제외 상태를 유지한다.
+1. 양쪽 코드와 문서를 함께 커밋하고 사용자가 push한다. 실제 `.env.local`, `.env.live.local`은 Git 제외 상태를 유지한다.
 2. 프론트 → Admin 순서로 같은 환경에 변경 코드를 배포한다. Preview 캐시 키가 달라 한쪽만 새 배포인 동안 캐시 갱신이 401일 수 있으므로, 양쪽 배포 완료 후 공개 상품 링크, 팝빌 모드 표시, 문의 조회와 캐시 갱신을 확인한다. 양쪽 Preview 키를 함께 바꿨으므로 두 프로젝트 모두 새 배포가 필요하다.
 3. Production 우체국 실제 접수 필요 여부를 결정하고 변경 코드로 운영 배포한다. 기존 코드 SHA를 그대로 재빌드하지 않는다.
 
@@ -348,7 +483,7 @@ Admin의 `BIZ_REG_NO`, `EPOST_KPACKET_APPR_NO`, `EPOST_EMS_APPR_NO`, `SHIPPER_NA
 - `SHOPIFY_WEBHOOK_SECRET`은 앱 secret을 사용하는 기존 fallback, 수동 `SHOPIFY_ACCESS_TOKEN`은 OAuth 사용, 시간대·운영 알림 이메일은 코드 기본값 때문에 필수 누락으로 분류하지 않는다. 번역·AI 키는 해당 선택 기능 사용 시 필요하다.
 - `STORAGE_*` Supabase 통합 생성 변수는 삭제하지 않았다. 실제 앱의 기본 DB 연결 변수와 구분한다.
 
-**외부 서비스 분리 한계:** Admin의 Resend와 17TRACK 자격증명은 Preview/Production에서 동일하다. 문의 메일 플래그는 다른 OTP/알림 메일을 일괄 차단하지 않으며, 17TRACK에는 이 코드의 별도 시험 서버 분기가 없다. 팝빌 키 공유는 `POPBILL_IS_TEST` 분기로 API 환경을 나누지만, 이것이 모든 외부 전송을 테스트 처리한다는 뜻은 아니다. 현재 구성은 외부 서비스 전체가 격리된 환경으로 판정하지 않는다.
+**외부 서비스 분리 한계:** Admin의 Resend 자격증명은 조사 당시 Preview/Production에서 동일했다. 문의 메일 플래그는 다른 OTP/알림 메일을 일괄 차단하지 않는다. [우체국 배송 조회](../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md#kpacket-tracking)는 어드민 운영 연결에서만 켤 수 있고 기본값은 꺼짐이다. 이전 추적 서비스의 배포 키와 외부 웹훅은 별도 해제 대상이다. 팝빌 키 공유는 `POPBILL_IS_TEST` 분기로 API 환경을 나누지만, 이것이 모든 외부 전송을 테스트 처리한다는 뜻은 아니다. 현재 구성은 외부 서비스 전체가 격리된 환경으로 판정하지 않는다.
 
 **키 교체 필요:** 팝빌 클라이언트의 하드코딩 기본 키가 현재 Vercel의 `POPBILL_SECRET_KEY`와 일치했다. 코드에서 제거했으나 Git 이력에 남아 있으므로 팝빌에서 연동 키를 교체한 뒤 Admin 양쪽 로컬 파일과 Vercel Preview/Production에 반영해야 한다. 이 키는 `POPBILL_WEBHOOK_SECRET`과 별개다. 공급자 키 교체는 수행하지 않았다.
 
@@ -371,7 +506,7 @@ Admin의 `BIZ_REG_NO`, `EPOST_KPACKET_APPR_NO`, `EPOST_EMS_APPR_NO`, `SHIPPER_NA
 - 같은 환경의 Admin/Storefront 캐시 갱신 키는 같고 Production/Preview 간에는 다르다. 고정 프론트↔어드민 주소도 각 환경에 맞는다. Sensitive 변수는 등록 여부만 확인하며 원문 값 일치까지 확인한 것은 아니다.
 - **발견 및 수정 완료:** `POPBILL_TEST_SUPPLIER_USER_ID=thec9rqwertest`가 Storefront Preview에 잘못 등록돼 있어 사용자 실행 요청 후 Admin Preview에 추가하고 Storefront에서 제거했다. Admin dev 기준 값을 내려받아 일치를 확인했고, 원격 재조회에서 Admin Preview에만 존재하며 양쪽 프로젝트의 다른 변수는 변하지 않았음을 확인했다. Admin 로컬 `.env.local`은 이미 같은 값이고 다른 로컬 환경에는 없다. Production에는 등록하지 않았다. 환경변수 저장은 완료됐으며 실제 배포 앱 반영에는 사용자 Preview 재배포가 필요하다.
 - 심사중인 일일 요약·세금계산서 템플릿 코드는 아직 원격에 없다. 승인 후 Admin 양쪽의 `POPBILL_KAKAO_TEMPLATE_ORDER_DIGEST=026100000103`, Preview의 `POPBILL_KAKAO_TEMPLATE_TAX_INVOICE=026100000102`, Production의 같은 키 `026100000104`를 연결한다. 기존 `POPBILL_KAKAO_TEMPLATE_ORDER=026090000102`는 아직 단건 시험 코드가 사용하므로 일일 코드로 덮어쓰거나 삭제하지 않는다.
-- Admin의 `POPBILL_IS_TEST`는 Production false/Preview true, `BYPASS_AUTH`는 양쪽 false, `EPOST_USE_PROD`는 양쪽 false다. `INQUIRY_REALTIME_ENABLED`는 Production false/Preview true이며 `INQUIRY_EMAIL_ENABLED`는 양쪽 false다. 출시 정책과 별개인 현재 기능 활성화 상태로 기록하며 이번에 바꾸지 않았다.
+- 당시 Admin의 `POPBILL_IS_TEST`는 Production false/Preview true, `BYPASS_AUTH`는 양쪽 false, `EPOST_USE_PROD`는 양쪽 false였다. `INQUIRY_REALTIME_ENABLED`는 Production false/Preview true, `INQUIRY_EMAIL_ENABLED`는 양쪽 false였다. [현재 문의 알림 기준](#inquiry-kakao-settings)을 참고한다.
 - Storefront의 `NEXT_PUBLIC_STORE_LAUNCH_STATUS`는 양쪽 preview다. 배포 환경 이름과 독립된 판매 정책이다. `RESEND_WEBHOOK_SECRET`은 양쪽 미등록으로 메일 이벤트 웹훅을 사용하려면 공급자가 발급한 서명키 등록이 필요하다. 일반 메일 발송 키와 다르며 일일 주문 알림 크론의 필수 변수는 아니다.
 - **주문 예약 보존·요약 분리 완료(코드는 미배포):** 기존 `8031098`은 `/api/cron/send-artist-emails`를 종일 30분마다 호출하며, Shopify 동기화 `8440379`와 함께 설정을 그대로 유지했다. 사용자 3시간 공개 요구에 따라 로컬의 기존 GET은 공개만 수행하고, 새 `/api/cron/process-artist-order-digests`가 요약 집계·발송·결과 조회를 수행한다. cron-job.org API로 `8567586` (`BLANK SEOUL Artist Daily Order Digest`)을 Asia/Seoul 09:00~10:59 매분·비활성으로 생성하고 인증 헤더·시간·기존 예약 보존을 재조회했다. 후속 09:00 집계 시작용 03 SQL의 운영·테스트 실행 완료는 사용자 확인으로 기록했고, 사용자 배포·템플릿 승인과 연결·실제 수신 시험 후 활성화한다. [현재 등록값](../../blank-seoul-admin/doc/notifications/KAKAO_POPBILL_SETUP_AND_OPERATIONS_GUIDE.md#cron-joborg-등록값)을 따른다.
 - cron-job.org 계정 관리 키는 사용자 요청으로 Admin `.env.local`과 `.env.production.local`에 같은 `CRON_JOB_ORG_API_KEY` 값으로 보관했다. Next.js 실행용 변수가 아니므로 Vercel에는 등록하지 않는다. 예약이 우리 API를 호출할 때 쓰는 `PIPELINE_SECRET`과 구분한다. 계정 관리 키로 실제 예약 목록·상세 읽기 조회를 성공했다.
