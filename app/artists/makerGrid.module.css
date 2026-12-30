@@ -1,0 +1,54 @@
+@reference "tailwindcss";
+
+/* Shared by the directory and the smaller recommendations under a maker. */
+.grid {
+  @apply grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 sm:gap-8 max-w-6xl mx-auto;
+}
+
+.grid > a {
+  @apply flex min-w-0 flex-col items-center text-center p-2 sm:p-4 rounded-2xl border border-transparent;
+  @apply hover:bg-white hover:shadow-lg hover:border-[#E8DFC8] motion-safe:transition-all duration-300;
+}
+
+.grid > a > span {
+  @apply w-20 min-[370px]:w-24 sm:w-28 aspect-square rounded-full border-2 border-[#E8DFC8] p-1 bg-white shadow-2xs;
+  @apply motion-safe:transition-all duration-300;
+}
+
+.grid span span {
+  @apply block w-full h-full rounded-full overflow-hidden bg-[#FAF8F5];
+}
+
+.grid img {
+  @apply w-full h-full object-cover motion-safe:transition-transform duration-500;
+}
+
+.grid :is(h3, h4) {
+  @apply w-full mt-3 text-sm font-bold text-[#18181B] truncate transition-colors;
+}
+
+.grid h3 {
+  font-family: var(--font-heading);
+}
+
+.grid.compact {
+  @apply lg:grid-cols-6 gap-4 sm:gap-6 max-w-none;
+}
+
+.grid.compact > a {
+  @apply p-3 hover:shadow-md;
+}
+
+.grid.compact > a > span {
+  @apply w-16 sm:w-20;
+}
+
+.compact h4 {
+  @apply mt-2 text-xs;
+}
+
+@media (hover: hover) {
+  .grid > a:hover > span { @apply border-[#C25E38] shadow-md; }
+  .grid > a:hover img { @apply motion-safe:scale-110; }
+  .grid > a:hover :is(h3, h4) { @apply text-[#C25E38]; }
+}

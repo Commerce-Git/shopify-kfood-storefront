@@ -83,6 +83,60 @@ export async function checkCatalogPerformance({ check, page, goto, callsFile, va
     await checkWidth();
   });
 
+  await check('Home shelves keep one destination per product, square photos and an independent wishlist action', async () => {
+    const shelves = page.locator('main section[id^="shelf-"]');
+    const products = shelves.locator('a[href*="/product/"]');
+    assert.equal(await products.count(), 50);
+    const first = products.first();
+    const href = await first.getAttribute('href');
+    assert.match(href, /^\/[a-z]{2}\/product\/qa-pouch-1$/);
+    assert.equal(await shelves.getByRole('link', { name: 'Review Pouch 1', exact: true }).count(), 1);
+    const product = first.locator('..');
+    const photo = first.locator('img');
+    assert.equal(await photo.getAttribute('alt'), '');
+    assert.equal((await photo.getAttribute('srcset')).split(',').length, 2);
+    await product.getByText('USD 33.00', { exact: true }).waitFor();
+    const save = product.getByRole('button', {name: 'Save to wishlist'});
+    const remove = product.getByRole('button', {name: 'Remove from wishlist'});
+    const home = page.url();
+    for (const [width, side] of [[320,134], [360,154], [390,168], [800,208], [1366,223]]) {
+      await page.setViewportSize({width, height: 800});
+      await first.scrollIntoViewIfNeeded();
+      await checkWidth();
+      // Measure the layout box independently of the optional hover zoom.
+      assert.deepEqual(await photo.evaluate(img => [img.clientWidth, img.clientHeight]), [side, side]);
+    }
+    assert.equal(await save.getAttribute('aria-label'), 'Save to wishlist, Review Pouch 1');
+    await first.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await save.evaluate(el => document.activeElement === el));
+    await page.waitForFunction(el => getComputedStyle(el).opacity === '1', await save.elementHandle());
+    await page.keyboard.press('Enter');
+    await remove.waitFor();
+    await remove.click();
+    await save.waitFor();
+    assert.equal(page.url(), home);
+  });
+
+  await check('Live and preview each show one main heading, even with repeated banner parameters', async () => {
+    for (const [path, preview] of [
+      ['/?mode=PrEvIeW', true],
+      ['/?preview=1', true],
+      ['/?mode=live&preview=true', false],
+      ['/?mode=preview&mode=live&preview=1&preview=0', false],
+    ]) {
+      await goto(path);
+      const main = page.locator('main');
+      assert.equal(await main.locator('h1').count(), 1);
+      const banner = main.getByRole('heading', { name: /All Products Made in Korea/, level: preview ? 1 : 2 });
+      assert.equal(await banner.count(), 1);
+      assert.equal(await banner.innerText().then(text => text.includes('Opening Soon.')), preview);
+      assert.equal(await main.getByText('Tracked Shipping', { exact: true }).count(), preview ? 0 : 1);
+      assert.equal(await main.getByText('International shipping opens at launch.').count(), preview ? 1 : 0);
+      await checkWidth();
+    }
+  });
+
   await check('Spotlight exposes only public profiles and rejects invalid or expired cursors', async () => {
     const url = origin + '/api/artists/spotlight';
     // Next dev can compile route handlers and server components separately,
@@ -115,6 +169,16 @@ export async function checkCatalogPerformance({ check, page, goto, callsFile, va
       await goto('/artists');
       assert.equal(await makers.count(), 48);
       await page.getByText('1–48 of 10000', { exact: true }).waitFor();
+      const first = makers.first();
+      await first.waitFor();
+      await page.getByRole('link', { name: '테스트 작가 00001', exact: true }).waitFor();
+      const image = first.locator('img');
+      // Fixed densities keep all 48 avatar srcsets bounded. The text labels each link once.
+      assert.equal(await image.getAttribute('alt'), '');
+      assert.equal((await image.getAttribute('srcset')).split(',').length, 2);
+      const avatar = await image.boundingBox();
+      assert.equal(avatar.width, width === 320 ? 68 : 100);
+      assert.equal(avatar.height, avatar.width);
       await checkWidth();
       await nav.getByText('Next').click();
       await page.waitForURL('**/artists?page=2');
@@ -142,6 +206,13 @@ export async function checkCatalogPerformance({ check, page, goto, callsFile, va
       await page.getByRole('heading', { level: 1, name: '테스트 작가 00073' }).waitFor();
       assert.equal(await makers.count(), 12);
       assert.equal(await makers.first().locator('h4').innerText(), 'QA Studio 00074');
+      const recommended = page.getByRole('link', {name: 'QA Studio 00074', exact: true});
+      const recommendation = recommended.locator('img');
+      assert.equal((await recommendation.getAttribute('srcset')).split(',').length, 2);
+      const thumbnail = await recommendation.boundingBox();
+      assert.equal(thumbnail.width, width === 320 ? 52 : 68);
+      assert.equal(thumbnail.height, thumbnail.width);
+      await checkWidth();
       await page.goBack();
       await page.getByText('49–96 of 99', { exact: true }).waitFor();
       assert.equal(page.url(), before.url);
@@ -155,6 +226,7 @@ export async function checkCatalogPerformance({ check, page, goto, callsFile, va
       assert.equal(await makers.count(), 0);
       await page.getByRole('button', { name: 'Reset search' }).click();
       await page.getByText('1–48 of 10000', { exact: true }).waitFor();
+      await first.waitFor();
       await checkWidth();
       assert.equal(profiles(), warmProfileReads);
     });

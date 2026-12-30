@@ -91,8 +91,8 @@ Shopify의 정적 API 토큰 폐지 방침에 맞춰 구축된 `Marketory_Pipeli
 | **`3004`** | React Email | `npm run email` | 프리뷰 | 자동 소켓 정리(`lsof -ti :3004` kill) 후 실행 |
 
 ### 안전 방어 장치 (Guardrails)
-* **[blank-seoul-admin/scripts/performance/dashboard-http.ts](file:///Users/junseoha/Downloads/blank-seoul-admin/scripts/performance/dashboard-http.ts#L33)**: 성능 부하 테스트 스크립트가 로컬 또는 운영 포트를 타격하지 못하도록 차단 목록에 `['3001', '3002']` 반영 완료.
-* **[blank-seoul-storefront/app/product/preview/page.tsx](file:///Users/junseoha/Downloads/blank-seoul-storefront/app/product/preview/page.tsx#L18-L21)**: 상품 미리보기 PostMessage 보안 도메인에 `http://localhost:3000~3003` 등록 완료.
+* [어드민 요청 시험](../../../blank-seoul-admin/scripts/performance/dashboard-http.ts) 당시에는 성능 부하 테스트 스크립트가 로컬 또는 운영 포트를 타격하지 못하도록 차단 목록에 `['3001', '3002']` 반영 완료.
+* 당시의 `app/product/preview/page.tsx`(현재 경로 폐기)에서 상품 미리보기 PostMessage 보안 도메인에 `http://localhost:3000~3003` 등록 완료.
 
 ---
 
@@ -119,7 +119,7 @@ classDiagram
 ### 3-1. 키 구조 분리 검증
 * Supabase의 `ANON_KEY`와 `SERVICE_ROLE_KEY`는 내부 payload에 고유 식별자(`ref`)를 포함하고 있어 **상호 교환이 불가능**합니다.
 * **스토어프론트 로컬 설정 업데이트 완료**:
-  * [blank-seoul-storefront/.env.local](file:///Users/junseoha/Downloads/blank-seoul-storefront/.env.local#L6-L10)의 설정을 테스트 DB(`zijvqethklunvydtqmak`)로 전환 완료.
+  * `.env.local`의 설정을 테스트 DB(`zijvqethklunvydtqmak`)로 전환 완료.
   * 서버 사이드 `supabaseAdmin`을 통한 직접 쿼리 테스트 결과 `artist_accounts`(8건) 및 `reviews` 테이블 정상 접근 확인 (`HTTP 200 OK`).
 
 ### 3-2. 스토어프론트 필수 테이블 검증 현황 (테스트 DB)
@@ -207,7 +207,6 @@ classDiagram
 
 ---
 
-## 7. 결론 및 승인 제언
+## 7. 당시 결론과 현재 확인 경로
 
-현재 시스템은 **기술적 결함이 전혀 없는 완전한 상태(Production-Ready)**입니다.
-로컬 스토어프론트의 최신 커밋([`46d07ef`](file:///Users/junseoha/Downloads/blank-seoul-storefront/app/components/EtsyEditorialSplitBanner.tsx))을 GitHub 원격 저장소(`main` 및 `dev`)로 푸시하시면 Vercel 자동 빌드 파이프라인을 통해 즉시 안전하게 라이브 서비스에 반영될 수 있습니다.
+2026년 9월 보고서는 홈페이지 커밋 `46d07ef`의 배포를 제안했다. 이 결론은 당시 조사 범위에 한정한다. 현재 배포 상태와 신규 주문 수집·출고 개시 전 확인 사항은 [주문부터 지급까지의 검증 기록](../platform-analysis/VALIDATION.md#order-operations-20261230)에서 확인한다. 로컬 실행과 DB 선택은 [환경 분리 지침](../environment-isolation.md)을 따른다.

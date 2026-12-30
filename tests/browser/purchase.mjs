@@ -380,6 +380,17 @@ for (const width of [360, 390]) {
   }
   try {
     await mobile.goto('http://localhost:3021/');
+    const shelf = mobile.locator('section[id^="shelf-"]').first();
+    await shelf.getByRole('link', { name: productName, exact: true }).waitFor();
+    await capture('home');
+    const hearts = shelf.getByRole('button', {name: 'Save to wishlist'});
+    const heart = hearts.first();
+    const nextHeart = await hearts.nth(1).boundingBox();
+    assert.ok(nextHeart && nextHeart.x + nextHeart.width + 8 <= width - 16, 'both touch targets fit the shelf');
+    await heart.tap();
+    await shelf.getByRole('button', {name: 'Remove from wishlist'}).tap();
+    await heart.waitFor();
+    assert.equal(new URL(mobile.url()).pathname, '/');
     const search = mobile.getByRole('combobox', {name: 'Search products'});
     await search.tap();
     await search.fill('pouch');
@@ -820,24 +831,98 @@ await check('Cancellation follows the frozen order deadline and keeps an unconfi
  const detail='/account/orders/'+encodeURIComponent(accountOrder.id);
  accountOrder.cancelUntil=new Date(Date.now()+3600000).toISOString();
  policyHours=0;
- const cancelRequest=route=>route.fulfill({status:202,json:{success:false,status:'review_required'}});
+ let cancelCalls=0;
+ const cancelRequest=route=>{
+  cancelCalls++;
+  return route.fulfill({status:202,json:{success:false,status:'review_required'}});
+ };
  await context.route('**/api/cancel-order',cancelRequest);
  try {
   await goto('/policies/returns');
   await page.getByText('Check your order page for available cancellation options or contact support.').waitFor();
+  accountOrder.cancellationCheckUnavailable=true;
   await goto(detail);
-  await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).click();
-  await page.getByRole('button',{name:'Yes, Cancel'}).click();
+  await page.getByText('We couldn’t check your cancellation options.',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).count(),0);
+  delete accountOrder.cancellationCheckUnavailable;
+  await page.getByRole('button',{name:'Refresh order status'}).click();
+  const cancel = page.getByRole('button', {name:'Changed your mind? Cancel this order'});
+  await cancel.waitFor();
+  assert.ok((await cancel.boundingBox()).height >= 44);
+  await cancel.click();
+  const confirmation = page.getByRole('dialog', {name:/Cancel Order/});
+  await confirmation.getByRole('textbox', {name:/Reason for cancellation/}).fill('Changed my mind');
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({state:'detached'});
+  assert.equal(cancelCalls, 0);
+  assert.ok(await cancel.evaluate(button => document.activeElement === button));
+  await cancel.click();
+  await confirmation.getByRole('button',{name:'Yes, Cancel'}).click();
   await page.getByRole('status').filter({hasText:'awaiting confirmation'}).waitFor();
   assert.equal(await page.getByText('Order has been cancelled and refunded.',{exact:false}).count(),0);
+  accountOrder.cancellationPending=true;
   accountOrder.cancelUntil=new Date(Date.now()-1000).toISOString();
+  await page.getByRole('button',{name:'Refresh order status'}).click();
+  await page.getByRole('status').filter({hasText:'awaiting confirmation'}).waitFor();
+  assert.equal(cancelCalls,1);
+  delete accountOrder.cancellationPending;
   await goto(detail);
   await page.getByText('Contact customer support',{exact:false}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Changed your mind? Cancel this order'}).count(),0);
  } finally {
+  delete accountOrder.cancellationPending;
+  delete accountOrder.cancellationCheckUnavailable;
   delete accountOrder.cancelUntil;
   policyHours=3;
   await context.unroute('**/api/cancel-order',cancelRequest);
+ }
+});
+await check('Resuming an expired cancellation or losing the reply never confirms or resends it',async()=>{
+ const detail='/account/orders/'+encodeURIComponent(accountOrder.id);
+ accountOrder.cancelUntil=new Date(Date.now()+3600000).toISOString();
+ const cancel = page.getByRole('button', {name:'Changed your mind? Cancel this order'});
+ const dialog = page.getByRole('dialog', { name: /Cancel Order/ });
+ const refresh = page.getByRole('button', {name:'Refresh order status'});
+ let calls = 0;
+ const request=route=>{
+  calls++;
+  if (calls === 1) return route.abort('failed');
+  if (calls === 2) return route.fulfill({json:{success:'false'}});
+  if (calls === 3) return route.fulfill({json:{success:true,refundAmount:'33.00',refundCurrency:'invalid'}});
+  return route.fulfill({json:{success:true,refundAmount:'33.00',refundCurrency:'USD'}});
+ };
+ await context.route('**/api/cancel-order',request);
+ try {
+  await goto(detail);
+  await cancel.click();
+  await dialog.getByRole('textbox').fill('Still deciding');
+  // Only this browser document simulates a backgrounded tab resuming after expiry.
+  await page.evaluate(until=>{
+   const original=Date.now;
+   try {
+    Date.now=()=>until+1000;
+    document.dispatchEvent(new Event('visibilitychange'));
+   } finally { Date.now=original; }
+  },Date.parse(accountOrder.cancelUntil));
+  await dialog.waitFor({state:'detached'});
+  await page.getByRole('alert').filter({hasText:'window has closed'}).waitFor();
+  assert.equal(calls,0);
+  for(let i=1;i<=4;i++){
+   await refresh.click();
+   await cancel.click();
+   await dialog.getByRole('button',{name:'Yes, Cancel'}).click();
+   if(i<4) {
+    await page.getByRole('alert').filter({hasText:'could not confirm'}).waitFor();
+    assert.equal(await cancel.count(),0);
+    assert.equal(await page.getByText('Cancelled',{exact:true}).count(),0);
+   } else {
+    await page.getByRole('status').filter({hasText:'Cancelled'}).getByText(/USD\s+33\.00/).waitFor();
+   }
+   assert.equal(calls,i);
+  }
+ } finally {
+  delete accountOrder.cancelUntil;
+  await context.unroute('**/api/cancel-order',request);
  }
 });
 await check('Sign-out failure preserves the account and allows retry',async()=>{

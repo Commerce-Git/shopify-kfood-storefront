@@ -1,5 +1,4 @@
 import type { ShelfProduct } from "@/lib/shopify/types";
-import type { EtsyCardItem } from "@/app/components/EtsyHorizontalShelf";
 
 export type SuperCategoryType = "wear" | "living" | "ritual";
 
@@ -353,20 +352,16 @@ export function getFooterLinks(): { label: string; href: string }[] {
   ];
 }
 
-/**
- * Map a Shopify Product to an Etsy Shelf Item
- */
-function mapProductToEtsyItem(sp: ShelfProduct): EtsyCardItem {
-  const imageUrl = sp.images?.edges?.[0]?.node?.url || "/assets/brand-story-craft.png";
-  const priceVal = sp.variants?.edges?.[0]?.node?.price?.amount;
-
+function shelfItem(product: ShelfProduct) {
+  const price = product.variants.edges[0]?.node.price;
   return {
-    id: sp.id,
-    title: sp.title,
-    handle: sp.handle,
-    artist: sp.vendor || "Blank Seoul",
-    price: priceVal ? Number(priceVal).toFixed(2) : "0.00",
-    image: imageUrl,
+    id: product.id,
+    title: product.title,
+    handle: product.handle,
+    price: price?.amount && price.currencyCode && Number.isFinite(Number(price.amount))
+      ? `${price.currencyCode} ${Number(price.amount).toFixed(2)}`
+      : null,
+    image: product.images.edges[0]?.node.url || "/assets/brand-story-craft.png",
   };
 }
 
@@ -375,7 +370,7 @@ export interface ActiveShelfData {
   id: string;
   title: string;
   subtitle: string;
-  items: EtsyCardItem[];
+  items: ReturnType<typeof shelfItem>[];
   viewAllHref: string;
 }
 
@@ -412,7 +407,7 @@ export function groupProductsIntoShelves(liveProducts: ShelfProduct[]): ActiveSh
         id: `shelf-${config.handle}`,
         title: config.title,
         subtitle: config.shelfSubtitle,
-        items: matchedProducts.map(mapProductToEtsyItem),
+        items: matchedProducts.map(shelfItem),
         viewAllHref: `/collections/${config.handle}`,
       });
     }

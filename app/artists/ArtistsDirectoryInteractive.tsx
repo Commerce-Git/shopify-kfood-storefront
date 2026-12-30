@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
+import MakerGrid from "./MakerGrid";
 import { ARTIST_SEARCH_LIMIT, directoryHref, type directoryPage } from "@/lib/artist-pages";
 
 export default function ArtistsDirectoryInteractive({
@@ -122,39 +122,7 @@ export default function ArtistsDirectoryInteractive({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6 sm:gap-8 max-w-6xl mx-auto">
-          {artists.map((profile) => (
-            <Link
-              key={profile.slug}
-              href={`/artists/${profile.slug}`}
-              prefetch={false}
-              onNavigate={cancelPendingSearch}
-              className="group flex min-w-0 flex-col items-center text-center p-2 sm:p-4 rounded-2xl hover:bg-white hover:shadow-lg transition-all duration-300 border border-transparent hover:border-[#E8DFC8]"
-            >
-              {/* Circular Profile Avatar */}
-              <div className="relative w-20 h-20 min-[370px]:w-24 min-[370px]:h-24 sm:w-28 sm:h-28 rounded-full border-2 border-[#E8DFC8] group-hover:border-[#C25E38] p-1 bg-white shadow-2xs group-hover:shadow-md transition-all duration-300">
-                <div className="relative w-full h-full rounded-full overflow-hidden bg-[#FAF8F5]">
-                  <Image
-                    src={profile.avatar}
-                    alt={profile.name}
-                    fill
-                    sizes="(max-width: 640px) 96px, 112px"
-                    className="object-cover transition-transform duration-500 group-hover:scale-110"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-3 w-full">
-                <h3
-                  className="text-sm font-bold text-[#18181B] group-hover:text-[#C25E38] transition-colors truncate"
-                  style={{ fontFamily: "var(--font-heading)" }}
-                >
-                  {profile.name || profile.nameEn}
-                </h3>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <MakerGrid artists={artists} onNavigate={cancelPendingSearch} />
       )}
 
       {pageCount > 1 && (

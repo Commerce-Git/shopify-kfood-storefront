@@ -109,10 +109,10 @@ export default function AtelierSpotlight({ initial }: { initial: SpotlightPage }
                   <div className="relative w-full h-full rounded-full overflow-hidden bg-[#FAF8F5]">
                     <Image
                       src={atelier.avatar}
-                      alt={atelier.name}
-                      fill
-                      sizes="(max-width: 640px) 80px, 112px"
-                      className="object-cover transition-transform duration-500 group-hover:scale-110"
+                      alt=""
+                      width={112}
+                      height={112}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                     />
                   </div>
                 </div>

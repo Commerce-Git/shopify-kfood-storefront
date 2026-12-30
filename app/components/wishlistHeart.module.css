@@ -1,0 +1,29 @@
+@reference "tailwindcss";
+
+.heart {
+  @apply absolute top-2.5 right-2.5 rounded-full bg-white/95 backdrop-blur-md flex items-center justify-center;
+  @apply text-[#18181B] hover:text-[#C25E38] shadow-xs border border-black/5 hover:border-black/10;
+  @apply transition-all duration-200 active:scale-90 cursor-pointer z-10;
+  @apply focus-visible:ring-2 focus-visible:ring-[#C25E38] focus-visible:outline-none;
+}
+
+/* The 28px button has a 44px touch target. */
+.heart::before {
+  content: "";
+  @apply absolute -inset-2;
+}
+
+.heart svg {
+  @apply transition-colors duration-200;
+}
+
+.heart.saved {
+  @apply text-[#C25E38];
+}
+
+/* Hover is optional. Keep the control visible on touchscreens of any width. */
+@media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  :global(.group:not(:hover)) .heart:not(.saved, :focus-visible) {
+    @apply opacity-0 pointer-events-none;
+  }
+}

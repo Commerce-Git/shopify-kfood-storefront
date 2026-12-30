@@ -14,6 +14,7 @@ import { artistWorks, countArtistWorks } from '@/lib/shopify/artist-products';
 import { SHOPIFY_API_VERSION } from '@/lib/shopify/version';
 import { SHOPIFY_CATALOG_CACHE_TAG } from '@/lib/shopify/cache';
 import ArtistUnavailable from '../ArtistUnavailable';
+import MakerGrid from '../MakerGrid';
 import WishlistHeartOverlay from "@/app/components/WishlistHeartOverlay";
 import ArtistFollowButton from "@/app/components/ArtistFollowButton";
 import ConciergeTriggerButton from "@/app/components/ConciergeTriggerButton";
@@ -256,33 +257,7 @@ export default async function ArtistPage({ params, searchParams }: ArtistPagePro
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-6">
-            {otherAteliers.map((other) => (
-              <Link
-                key={other.slug}
-                href={`/artists/${other.slug}`}
-                prefetch={false}
-                className="group flex flex-col items-center text-center p-3 rounded-2xl hover:bg-white hover:shadow-md transition-all border border-transparent hover:border-[#E8DFC8]"
-              >
-                <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full border-2 border-[#E8DFC8] group-hover:border-[#C25E38] p-1 bg-white shadow-2xs transition-all">
-                  <div className="relative w-full h-full rounded-full overflow-hidden bg-[#FAF8F5]">
-                    <Image
-                      src={other.avatar || "/assets/blank_seoul_symbol.png"}
-                      alt={other.name}
-                      fill
-                      sizes="80px"
-                      className="object-cover transition-transform group-hover:scale-110"
-                    />
-                  </div>
-                </div>
-                <div className="mt-2 w-full">
-                  <h4 className="text-xs font-bold text-[#18181B] group-hover:text-[#C25E38] transition-colors truncate">
-                    {other.nameEn || other.name}
-                  </h4>
-                </div>
-              </Link>
-            ))}
-          </div>
+          <MakerGrid artists={otherAteliers} compact />
         </section>
       )}
     </div>

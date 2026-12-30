@@ -12,12 +12,15 @@ export function profileCycles() {
     get passes() { return next !== null ? 0 : refreshed.size === first.size ? 2 : 1; },
     accept(offset, now) {
       if (next !== null) {
-        if (offset !== next || first.has(offset)) throw new Error('unexpected_reload');
+        if (offset !== next || first.has(offset)) throw new Error('invalid_cold_page');
         first.set(offset, now);
         return size => { next = size < 500 ? null : offset + 500; };
       }
-      if (!first.has(offset) || now - first.get(offset) < 300000 || refreshed.has(offset)) {
-        throw new Error('unexpected_reload');
+      if (!first.has(offset)) throw new Error('unknown_profile_page');
+      const elapsed = now - first.get(offset);
+      if (refreshed.has(offset) || elapsed < 300000) {
+        const reason = refreshed.has(offset) ? 'duplicate_profile_reload' : 'early_profile_reload';
+        throw Object.assign(new Error(reason), { sinceFirstMs: round(elapsed) });
       }
       refreshed.add(offset);
       return () => {};
@@ -153,8 +156,14 @@ export async function stage({ name, planned, seconds = 60, urls, cases, controll
   const stats = { name, planned, targetRps: round(planned / seconds), started: 0, late: 0, busy: 0, maxConcurrent: 0 };
   const start = performance.now();
   let windowStart = 0;
+  let lastBusy = 0, lastLate = 0;
+  const missedByWindow = [];
   function closeWindow() {
     windows.push(distribution(results.slice(windowStart).map(r => r.ms)).p95);
+    // Latency alone hides requests the client could not start during a brief spike.
+    missedByWindow.push({ busy: stats.busy - lastBusy, late: stats.late - lastLate });
+    lastBusy = stats.busy;
+    lastLate = stats.late;
     windowStart = results.length;
   }
   try {
@@ -195,7 +204,7 @@ export async function stage({ name, planned, seconds = 60, urls, cases, controll
     Object.assign(stats, {
       completed: results.length, failed, notIssued, elapsedSec: round(elapsed),
       completedRps: round(results.length / elapsed), lagMs: distribution(lag),
-      latencyMs, routes, windowP95Ms: windows, saturated,
+      latencyMs, routes, windowP95Ms: windows, missedByWindow, saturated,
       passed: !saturated && results.length === planned && latencyMs.p95 <= 500 && latencyMs.p99 <= 1500,
     });
     report.push(stats);

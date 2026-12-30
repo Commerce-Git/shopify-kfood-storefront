@@ -59,10 +59,10 @@ export default function OrderDetailPage() {
     );
   }
 
-  return <OrderDetails key={order.id} order={order} />;
+  return <OrderDetails key={order.id} order={order} refresh={retry} />;
 }
 
-function OrderDetails({ order }: { order: MappedOrder }) {
+function OrderDetails({ order, refresh }: { order: MappedOrder; refresh: () => void }) {
   const [result, setResult] = useState<CancellationResult>();
   const status = orderStatus(order, result);
   const showShipping = status !== "Cancelled" && canShowShipping(order);
@@ -185,7 +185,7 @@ function OrderDetails({ order }: { order: MappedOrder }) {
       )}
 
       {/* Reorder Button — only for shipped or cancelled orders */}
-      {(canReorder(order) || result?.status === "cancelled") && (
+      {((canReorder(order) && result?.status !== "pending") || result?.status === "cancelled") && (
         <div className="mb-4">
           <ReorderButton order={order} />
         </div>
@@ -193,13 +193,22 @@ function OrderDetails({ order }: { order: MappedOrder }) {
 
       {/* Cancel Button */}
       <div className="mb-6">
-        {!status && <CancelButton
+        {((!status && order.cancellationCheckUnavailable) || status === "Cancellation pending") && (
+          <div className="text-sm text-center text-stone-700">
+            {!status && <p role="status">We couldn’t check your cancellation options. Refresh or contact support.</p>}
+            <button type="button" className="min-h-11 px-4 underline underline-offset-2" onClick={refresh}>
+              Refresh order status
+            </button>
+          </div>
+        )}
+        {!status && !order.cancellationCheckUnavailable && <CancelButton
           key={order.id}
           orderId={order.id}
           orderNumber={order.name}
           cancelUntil={order.cancelUntil}
           fulfillmentStatus={order.fulfillmentStatus}
           onResult={setResult}
+          onRefresh={refresh}
         />}
       </div>
 

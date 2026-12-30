@@ -134,7 +134,7 @@ test('ten visits exercise all five journeys and reject incorrect successful resp
 test('stop scheduling immediately on a bad response, accounting for incomplete work', async t => {
   const controller = new AbortController();
   const stub = t.mock.method(globalThis, 'fetch', async () => new Response('unavailable', { status: 503 }));
-  const report: { started: number; failed: number; notIssued: number }[] = [];
+  const report: { started: number; failed: number; notIssued: number; missedByWindow: unknown[] }[] = [];
   await assert.rejects(stage({
     name: 'stop', planned: 5, seconds: 1, urls: ['http://127.0.0.1:3001'],
     cases: workload(groupStudios([])), controller, report, admit: pace(controller.signal),
@@ -143,6 +143,7 @@ test('stop scheduling immediately on a bad response, accounting for incomplete w
   assert.equal(report[0].started, 1);
   assert.equal(report[0].failed, 1);
   assert.equal(report[0].notIssued, 4);
+  assert.deepEqual(report[0].missedByWindow, [{ busy: 0, late: 0 }]);
   assert.deepEqual(distribution(Array.from({ length: 100 }, (_, i) => 100 - i)),
     { count: 100, p50: 50, p95: 95, p99: 99, max: 100 });
 });
@@ -150,15 +151,17 @@ test('stop scheduling immediately on a bad response, accounting for incomplete w
 test('cache checks require a single scan and tolerate only distinct expired pages in any order', () => {
   const check = profileCycles();
   assert.equal(check.passes, 0);
-  assert.throws(() => check.accept(500, 0));
+  assert.throws(() => check.accept(500, 0), /invalid_cold_page/);
   check.accept(0, 0)(500);
   check.accept(500, 10)(3);
   assert.equal(check.passes, 1);
-  assert.throws(() => check.accept(500, 300009));
+  assert.throws(() => check.accept(500, 300009.25),
+    { message: 'early_profile_reload', sinceFirstMs: 299999.25 });
   check.accept(500, 300010)(3);
   assert.equal(check.passes, 1);
-  assert.throws(() => check.accept(500, 300011));
-  assert.throws(() => check.accept(1000, 300011));
+  assert.throws(() => check.accept(500, 300011),
+    { message: 'duplicate_profile_reload', sinceFirstMs: 300001 });
+  assert.throws(() => check.accept(1000, 300011), /unknown_profile_page/);
   check.accept(0, 300012)(500);
   assert.equal(check.passes, 2);
   assert.throws(() => check.accept(0, 600015));

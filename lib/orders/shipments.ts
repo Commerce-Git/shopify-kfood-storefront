@@ -45,6 +45,32 @@ function matches(f: AdminFulfillment, row: BuyerShipment) {
   return !remaining.size;
 }
 
+// An older Shopify fulfillment can lack line IDs. Accept that fallback only when
+// its quantities and identifiers are usable, and never promote it to delivered.
+function validDispatch(f: AdminFulfillment) {
+  const ids = new Set<number>();
+  const variants = new Map<number, boolean>();
+  if (!f.line_items?.length) return false;
+  for (const line of f.line_items) {
+    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) return false;
+    const variant = line.variant_id;
+    if (variant != null) {
+      if (!Number.isSafeInteger(variant) || variant < 1) return false;
+      // A repeated variant needs distinct, explicit line IDs on every occurrence.
+      const previousHasId = variants.get(variant);
+      if (previousHasId === false || (previousHasId && line.id == null)) return false;
+      variants.set(variant, line.id != null);
+    }
+    if (line.id == null) {
+      if (line.admin_graphql_api_id || variant == null) return false;
+    } else {
+      if (!keyFor('LineItem', line.id, line.admin_graphql_api_id) || ids.has(line.id)) return false;
+      ids.add(line.id);
+    }
+  }
+  return true;
+}
+
 // A carrier observation belongs only to this order, fulfillment, tracking number and exact set of units.
 // If the database is unavailable, Shopify can still prove dispatch, never a carrier delivery.
 export function matchedShipments(
@@ -87,7 +113,7 @@ export function matchedShipments(
     )
       continue;
     if (evidence === undefined) {
-      selected.set(f, null);
+      if (validDispatch(f)) selected.set(f, null);
       continue;
     }
     const row = byId.get(id);

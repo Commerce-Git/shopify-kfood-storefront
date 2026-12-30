@@ -1,0 +1,43 @@
+@reference "tailwindcss";
+
+/* Keep the photo square and reserve its space before the image arrives. */
+.card {
+  @apply relative w-[170px] sm:w-[210px] lg:w-[225px] shrink-0 snap-start;
+}
+
+/* Fit the first two products and both wishlist targets on small phones. */
+@media (width < 40rem) {
+  .card { max-width: calc(50% - 0.5rem); }
+}
+
+.card > a {
+  @apply block rounded-2xl;
+}
+
+.photo {
+  @apply relative aspect-square rounded-2xl overflow-hidden bg-[#F5F0E6] border border-[#E8DFC8] shadow-2xs transition-shadow;
+}
+
+.photo img {
+  @apply w-full h-full object-cover motion-safe:transition-transform duration-500;
+}
+
+.photo::after {
+  content: "";
+  @apply absolute inset-0 transition-colors;
+}
+
+.card h3 {
+  @apply mt-2.5 px-0.5 text-xs sm:text-sm font-medium text-[#18181B] leading-tight line-clamp-1;
+}
+
+.card p {
+  @apply mt-1.5 px-0.5 text-xs sm:text-sm font-bold text-[#18181B];
+}
+
+@media (hover: hover) {
+  .card:hover .photo { @apply shadow-md; }
+  .card:hover .photo::after { @apply bg-black/6; }
+  .card:hover img { @apply motion-safe:scale-106; }
+  .card:hover h3 { @apply underline; }
+}

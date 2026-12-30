@@ -2,6 +2,8 @@
 
 > **2026-12-29 후속** · 아래 표의 과거 문구와 경로는 10월 조사 기록이다. 미사용 홈·배너·상품 배지 컴포넌트는 정리했다. 빈 장바구니, 재주문, 오픈 알림, 리뷰 및 관련 메일의 예전 박스 상품 표현도 정리했다. [현재 홈](../../app/page.tsx)과 [메일 발송 경로](../../emails/EMAIL_PIPELINE.md)를 참고한다.
 
+**2026-12-30 경로 안내** · H01의 현재 원본은 [홈 배너](../../app/components/HomeBanner.tsx)다. [상품 진열](../../app/components/ProductShelf.tsx)과 배너를 분리해 관리한다. 한국 제조·한국 출고 소개와 미리보기의 배송 개시 안내를 유지했다.
+
 **2026-10-04 후속:** 모바일 검토에서 상품 담기 영역의 `crafting slots`와 재고 미추적 시 `Made to Order` 표현을 추가로 확인했다. 판매 가능 수량을 제조 방식으로 해석하지 않도록 `Available to order` 또는 실제 판매 가능 수량으로 변경했다. [모바일 검토 기록](MOBILE_UX_AUDIT.md)을 따른다.
 
 **최신 상태: 사용자 후속 진행 요청에 따라 공통 문구와 기본 생성 경로를 로컬 코드에 적용했다.** §1–§8과 증거 JSON은 수정 전 조사 기록이다. 실제 적용 범위·검증·남은 작업은 [§9](#9-후속-구현-및-검증--2026-10-03)를 따른다. 배포와 기존 Shopify 데이터 변경은 수행하지 않았다.
@@ -33,7 +35,7 @@
 
 | ID | 위치·근거 | 현재 문구·동작 | 판정 및 개선안 |
 | --- | --- | --- | --- |
-| H01 | [홈 배너](../../app/components/EtsyEditorialSplitBanner.tsx:74) | preview에서 `Every piece ... crafted by verified Korean artisans`, 양쪽 모드에서 `Verified Korean Workshops`·`master studios` | 전체 상품·공급자를 장인 공방으로 한정한다. `Products made in Korea, curated in Seoul and shipped directly from Korea.`를 기본 소개로 사용한다. 출시 전 배송 개시 안내는 별도로 유지한다. |
+| H01 | [홈 배너](../../app/components/HomeBanner.tsx) (조사 당시 74행) | preview에서 `Every piece ... crafted by verified Korean artisans`, 양쪽 모드에서 `Verified Korean Workshops`·`master studios` | 전체 상품·공급자를 장인 공방으로 한정한다. `Products made in Korea, curated in Seoul and shipped directly from Korea.`를 기본 소개로 사용한다. 출시 전 배송 개시 안내는 별도로 유지한다. |
 | H02 | [홈 카테고리 공급원](../../lib/config/collections.ts:30) → [홈의 선반 렌더링](../../app/page.tsx:48) | Bags & Pouches 소개 `Artisan handcrafted pouches...` | 운영 홈페이지에서 실제 노출 확인. `Bags, pouches and everyday carry, made in Korea.`처럼 제조 국가와 상품 유형으로 바꿀 대상이다. |
 | H03 | [장신구 소개](../../lib/config/collections.ts:43) | `hand-woven silk Daenggi knots` | 운영 홈페이지에서 실제 노출 확인. 카테고리 전체의 제조 방식·소재를 미리 확정한다. 범용 소개는 `Jewelry, charms and accessories made in Korea.`를 제안한다. 실제 직조 여부·실크 소재는 개별 상품 정보로 설명한다. |
 | H04 | [홈 작가 영역](../../app/components/AtelierSpotlight.tsx:42) | `Meet the Korean Masters`, `authentic Korean craft collection` | 직접 handmade 보장은 아니지만 장인 전용 플랫폼 인상을 강화한다. `Meet Our Korean Makers & Brands` 등으로 제조사·디자이너·작가를 포괄하는 표현을 제안한다. 내부 컴포넌트 이름과 작가 URL 변경은 필요하지 않다. |

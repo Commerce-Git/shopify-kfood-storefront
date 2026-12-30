@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 let scrollLocks = 0;
 let originalOverflow = '';
@@ -10,7 +10,8 @@ export default function Modal({ children, label, onClose, className = '' }: {
   children: ReactNode; label: string; onClose: () => void; className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Close while the dialog is still connected so the browser can restore focus.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (scrollLocks++ === 0) {

@@ -52,7 +52,7 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
       .single();
 
     if (error || !review) {
-      console.log("[Coupon Replace] No matching review found for:", usedReviewCoupon);
+      console.warn("[Coupon Replace] No matching review found");
       return;
     }
 
@@ -127,10 +127,9 @@ async function handleCouponReplacement(shopifyOrderGid: string) {
       reviewToken: review.token,
     });
 
-    console.log(`[Coupon Replace] ${usedReviewCoupon} → ${newCouponCode} for ${emailTo}`);
-  } catch (err) {
+  } catch {
     // fire-and-forget: 실패해도 취소 결과에 영향 없음
-    console.error("[Coupon Replace] Error:", err);
+    console.error("[Coupon Replace] Replacement unavailable");
   }
 }
 
@@ -169,8 +168,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { shopify_order_id, reason } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || (body.reason != null && typeof body.reason !== "string")) {
+      return NextResponse.json({ error: "Invalid cancellation request." }, { status: 400 });
+    }
+    const { shopify_order_id } = body;
+    const reason = body.reason?.trim();
 
     if (typeof shopify_order_id !== "string" || !/^gid:\/\/shopify\/Order\/[1-9]\d*$/.test(shopify_order_id)) {
       return NextResponse.json(
@@ -200,10 +203,11 @@ export async function POST(request: Request) {
     if (ownedOrder.cancelledAt) return NextResponse.json({ error: 'Order is already cancelled.' }, { status: 409 });
     const processedAt = ownedOrder.processedAt;
     if (!processedAt || !Number.isFinite(Date.parse(processedAt))) return NextResponse.json({ error: 'Order eligibility could not be verified.' }, { status: 503 });
-    const windows = await getCancellationWindows([{ id: shopify_order_id, processedAt }]);
-    const state = windows.get(shopify_order_id);
+    const windows = await getCancellationWindows([{ id: shopify_order_id, processedAt }]).catch(() => null);
+    const state = windows?.get(shopify_order_id);
     if (!state) return NextResponse.json({ error: "Order eligibility could not be verified." }, { status: 503 });
     if (state.cancel_pending) return NextResponse.json({ status: "pending", message: "Cancellation is already being processed." }, { status: 202 });
+    if (!state.cancel_until) return NextResponse.json({ error: "The self-cancellation window has closed. Please contact support." }, { status: 403 });
     if (ownedOrder.displayFulfillmentStatus !== "UNFULFILLED" || !canRequestCancellation(ownedOrder, shopify_order_id)) {
       return NextResponse.json({ error: "Contact support about this order." }, { status: 409 });
     }
@@ -294,8 +298,8 @@ export async function POST(request: Request) {
       refundAmount: result.refundAmount,
       refundCurrency: result.refundCurrency,
     });
-  } catch (error) {
-    console.error("[cancel-order] Unexpected error:", error);
+  } catch {
+    console.error("[cancel-order] Unable to confirm the result");
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

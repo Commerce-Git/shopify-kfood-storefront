@@ -79,6 +79,49 @@ test('partial, separate and combined dispatch assign tracking to the fulfilled m
   assert.equal(noNumber[1].tracking, null);
 });
 
+test('a refunded sibling cannot lend its tracking to a remaining line of the same variant', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const removed = { ...item(7), lineItemId: 101, remainingUnits: 0 };
+  const active = { ...item(7), lineItemId: 102 };
+  for (const lineItems of [[removed,active], [active,removed], [removed,item(7)]]) {
+    const read = (line: object) => split({ orderId:'1', lineItems, fulfillments:[{
+      ...shipment(7), line_items:[{ variant_id:7, quantity:1, ...line }],
+    }] })[0];
+    for (const line of [{}, {id:101}, {id:0}, {id:102, variant_id:8}, {id:102, quantity:0.5},
+      {id:102, admin_graphql_api_id:'gid://shopify/LineItem/101'}]) {
+      assert.equal(read(line).tracking, null);
+      assert.equal(read(line).remainingQuantity, 1);
+    }
+    if (lineItems.includes(active)) assert.equal(read({id:102}).tracking.number,'T7');
+  }
+});
+
+test('a legacy variant fallback cannot double-count a repeated shipment line', () => {
+  const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
+  const base = { orderId: '1', lineItems: [item(7, 'Maker', 2)] };
+  const line = { variant_id: 7, quantity: 1 };
+  const a = { ...line, id: 71 };
+  const b = { ...line, id: 72 };
+  const read = (lines: object[]) => split({
+    ...base, fulfillments: [{ ...shipment(7), line_items: lines }],
+  })[0];
+  for (const lines of [[line, line], [a, line], [line, a], [a, a], [a, b],
+    [{ ...line, quantity: 3 }], [{ ...a, variant_id: 0 }]]) {
+    const result = read(lines);
+    assert.equal(result.tracking, null);
+    assert.equal(result.shipments.length, 0);
+    assert.equal(result.remainingQuantity, 2);
+  }
+  assert.equal(read([{ ...line, quantity: 2 }]).tracking.number, 'T7');
+  const next = { ...shipment(8), line_items: [line] };
+  const [separate] = split({ ...base, fulfillments: [shipment(7), next] });
+  assert.equal(separate.shipments.length, 2);
+  assert.equal(separate.wmsStatus, 'shipped');
+  const [excess] = split({ ...base, fulfillments: [shipment(7, 2), next] });
+  assert.equal(excess.remainingQuantity, 2);
+  assert.equal(excess.shipments.length, 0);
+});
+
 test('incomplete quantities, cancelled shipments and unassigned order tracking do not complete maker groups', () => {
   const { splitOrderIntoVendorPackages: split } = load('lib/shopify/order-utils.ts', artists);
   const base = {
@@ -687,6 +730,14 @@ test('buyer delivery follows individual physical units, even with the same SKU i
   assert.equal(buyerDelivery(replaced,progress([first,second])).packages[0].remainingQuantity,1);
   const reduced={...replaced,lineItems:{edges:[{...order.lineItems.edges[0],remainingUnits:1}]}};
   assert.equal(buyerDelivery(reduced,progress([first,second])).wmsStatus,'delivered');
+  // When the refund arrived after both parcels left, both still carry the original line.
+  const afterDispatch = { ...reduced, fulfillments: order.fulfillments, financialStatus:'PARTIALLY_REFUNDED' };
+  const delivered = buyerDelivery(afterDispatch,progress([first,second]));
+  assert.equal(delivered.wmsStatus,'delivered');
+  assert.equal(delivered.packages[0].items[0].quantity,1);
+  assert.equal(delivered.packages[0].shipments.length,2);
+  assert.notEqual(buyerDelivery({ ...afterDispatch, lineItems:{edges:[{...item(1,'A'),lineItemId:31}]} },
+    progress([first,second])).wmsStatus,'delivered');
   const offline = buyerDelivery(order,{preparation:new Map(),shipments:new Map()});
   assert.equal(offline.wmsStatus,'shipped');
   assert.equal(offline.deliveredAt,null);

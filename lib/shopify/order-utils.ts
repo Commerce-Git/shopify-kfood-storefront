@@ -53,17 +53,18 @@ export function splitOrderIntoVendorPackages(params: {
       displayName: string;
       profileVendor?: string;
       items: OrderPackageItem[];
-      required: Map<number | string, number>;
+      required: Map<number, number>;
     }
   >();
-  // Older orders can lack line IDs. A variant can stand in only when it identifies one order line or group.
-  const lineIds = new Set<number>();
-  const variantKeys = new Map<string, number | string | null>();
-
-  const orderLines = new Map<number | string, OrderPackageItem>();
-  for (const { node, lineItemId, remainingUnits } of lineItems) {
+  // Resolve against the original order. A fully refunded line still makes a shared variant ambiguous.
+  const lineIds = new Map<number, number | null>();
+  const variantKeys = new Map<string, number | null>();
+  const orderLines = new Map<number, OrderPackageItem>();
+  for (const [key, { node, lineItemId, remainingUnits }] of lineItems.entries()) {
+    if (lineItemId != null) lineIds.set(lineItemId, lineIds.has(lineItemId) ? null : key);
+    if (node.variantId) variantKeys.set(node.variantId, variantKeys.has(node.variantId) ? null : key);
     const quantity = remainingUnits ?? node.quantity;
-    if (quantity <= 0) continue;
+    if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > node.quantity) continue;
     const rawVendor = node.vendor?.trim() || "Blank Seoul";
     const canonicalKey = rawVendor.toLowerCase().trim();
     if (!vendorGroups.has(canonicalKey)) {
@@ -75,13 +76,7 @@ export function splitOrderIntoVendorPackages(params: {
       });
     }
     const group = vendorGroups.get(canonicalKey)!;
-    const key = lineItemId ?? `${canonicalKey}/${node.variantId}`;
-    if (lineItemId != null) lineIds.add(lineItemId);
-    group.required.set(key, (group.required.get(key) ?? 0) + quantity);
-    if (node.variantId) {
-      const previous = variantKeys.get(node.variantId);
-      variantKeys.set(node.variantId, previous === undefined || previous === key ? key : null);
-    }
+    group.required.set(key, quantity);
     group.items.push({
       title: node.title,
       quantity,
@@ -95,24 +90,32 @@ export function splitOrderIntoVendorPackages(params: {
 
   const packages: OrderPackage[] = [];
 
-  const shipped = new Map<number | string, number>();
-  const shipments = new Map<number | string, Map<AdminFulfillment, number>>();
+  const shipped = new Map<number, number>();
+  const shipments = new Map<number, Map<AdminFulfillment, number>>();
+  const ambiguousLines = new Set<number>();
   const evidence = matchedShipments(orderId, fulfillments ?? [], params.shipments);
   for (const fulfillment of evidence.keys()) {
     for (const line of fulfillment.line_items || []) {
-      if (!(line.quantity > 0)) continue;
-      const variantKey = variantKeys.get(`gid://shopify/ProductVariant/${line.variant_id}`);
-      // When both records have IDs, a different line of the same variant must never count.
-      let key = variantKey;
-      if (line.id != null) {
-        if (lineIds.has(line.id)) key = line.id;
-        else if (typeof variantKey !== "string") continue;
+      const variant = line.variant_id == null ? null : `gid://shopify/ProductVariant/${line.variant_id}`;
+      const byVariant = variant && variantKeys.get(variant);
+      const key = line.id != null && lineIds.has(line.id) ? lineIds.get(line.id) : byVariant;
+      if (typeof key !== "number" || !orderLines.has(key)) continue;
+      const original = lineItems[key];
+      if (line.id != null && original.lineItemId != null && line.id !== original.lineItemId) continue;
+      if (variant && original.node.variantId && variant !== original.node.variantId) continue;
+      if (ambiguousLines.has(key)) continue;
+      const total = (shipped.get(key) ?? 0) + line.quantity;
+      // Even a variant-only order line can appear at most once in one parcel.
+      // A split shipment can never exceed the original sale, including refunded units.
+      if (shipments.get(key)?.has(fulfillment) || total > original.node.quantity) {
+        ambiguousLines.add(key);
+        shipped.delete(key);
+        shipments.delete(key);
+        continue;
       }
-      if (key == null) continue;
-      shipped.set(key, (shipped.get(key) ?? 0) + line.quantity);
+      shipped.set(key, total);
       if (!shipments.has(key)) shipments.set(key, new Map());
-      const units = shipments.get(key)!;
-      units.set(fulfillment, (units.get(fulfillment) ?? 0) + line.quantity);
+      shipments.get(key)!.set(fulfillment, line.quantity);
     }
   }
   for (const { displayName: vendor, profileVendor, items, required } of vendorGroups.values()) {
@@ -156,7 +159,13 @@ export function splitOrderIntoVendorPackages(params: {
         },
       ];
     });
-    const fullyShipped = matched.length > 0 && [...required].every(([key, qty]) => shipped.get(key) === qty);
+    const fullyShipped = matched.length > 0 && [...required].every(([key, qty]) => {
+      const count = shipped.get(key) ?? 0;
+      if (count === qty) return true;
+      // A refund after dispatch changes the outstanding sale, not the units in a verified parcel.
+      return count > qty && count <= lineItems[key].node.quantity && lineItems[key].lineItemId != null &&
+        [...(shipments.get(key)?.keys() ?? [])].every(f => evidence.get(f) != null);
+    });
     const fullyDelivered = fullyShipped && matched.every((f) => evidence.get(f)?.status === "delivered");
     // A maker's dispatch is inbound to the warehouse. Only outbound units count here.
     const preparation = aggregateWmsStatus("", [

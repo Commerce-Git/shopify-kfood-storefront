@@ -223,7 +223,7 @@ interface AdminLineItem {
 
 export interface AdminFulfillmentLineItem {
   admin_graphql_api_id?: string;
-  id: number;
+  id?: number;
   variant_id: number | null;
   quantity: number;
 }
@@ -302,6 +302,7 @@ export interface MappedOrder {
   name: string;
   cancelUntil?: string | null;
   cancellationPending?: boolean;
+  cancellationCheckUnavailable?: boolean;
   processedAt: string;
   cancelledAt: string | null;
   fulfillmentStatus: string;

@@ -27,6 +27,7 @@ export function refundUnconfirmed(order: OrderState) {
 }
 
 export function canReorder(order: OrderState) {
+  if (order.cancellationPending && !order.cancelledAt) return false;
   return !!order.cancelledAt || order.fulfillmentStatus === "FULFILLED" ||
     ["CANCELLED", "REFUNDED", "VOIDED"].includes(order.financialStatus);
 }

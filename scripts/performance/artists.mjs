@@ -30,8 +30,19 @@ async function read(instance, kind) {
   const state = origins[instance];
   const market = kind === 'markets';
   const at = performance.now();
-  const finish = !market && state.cycles.accept(kind, Date.now());
-  const entry = { instance, atSec: round((at - start) / 1000), table: market ? 'markets' : 'profiles' };
+  let finish;
+  if (!market) {
+    try {
+      // Use the same monotonic clock as the workload for elapsed cache lifetimes.
+      finish = state.cycles.accept(kind, at);
+    } catch (error) {
+      // Reject before any upstream read. Keep only numeric diagnostics, never a URL or data.
+      report.rejectedRead ??= { instance, offset: kind, atSec: round((at - start) / 1000), sinceFirstMs: error.sinceFirstMs };
+      throw error;
+    }
+  }
+  const entry = { instance, atSec: round((at - start) / 1000), table: market ? 'markets' : 'profiles',
+    ...(!market && { offset: kind }) };
   report.reads.push(entry);
   const response = client ? await client.read(kind) : {
     rows: market ? [{ country: 'US' }] : catalogProfiles(kind, 500),
@@ -143,6 +154,7 @@ try {
     'not_test', 'not_test_key', 'unexpected_projection', 'no_markets', 'invalid_offset', 'invalid_interval',
     'blocked_route', 'blocked_upstream', 'blocked_build_request', 'metrics_unavailable', 'interrupted',
     'next_spawn', 'next_build', 'next_start_timeout', 'next_exit', 'test_overload', 'invalid_fixture',
+    'invalid_cold_page', 'unknown_profile_page', 'duplicate_profile_reload', 'early_profile_reload',
     'missing_cold_read', 'cache_mismatch', 'unexpected_reload', 'missing_refresh',
     'error_page', 'admin_visible', 'wrong_artists', 'wrong_spotlight',
   ];

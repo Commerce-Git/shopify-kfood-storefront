@@ -2,6 +2,43 @@
 
 아래 1–3절은 2026-09-24의 검증 기록이다. 후속 시험은 실행 날짜와 환경을 기준으로 읽는다.
 
+<a id="order-operations-20261230"></a>
+
+## 2026-12-30 · 주문 공개부터 지급까지의 후속 확인
+
+**신규 운영 주문 수집과 출고는 [운영 DB 소포 전환과 사후 검사](../../../blank-seoul-admin/doc/logistics/ARTIST_LOGISTICS_WORKFLOW.md#parcel-cutover-20261230) 후에 시작할 것을 권장한다.** 홈페이지 `46dd2558c`와 어드민 `cc0cc0f56`의 `dev` Preview와 `main` Production은 네 곳 모두 READY였다. 운영에서 출고·기표지·수출 검토에 쓰는 조회 세 개가 모두 404(`PGRST205`)를 반환했다. TEST에서는 같은 조회가 모두 200이었다. 운영 DB와 예약 설정은 변경하지 않았다.
+
+| 순서 | 범위 | 확인 결과와 한계 |
+| --- | --- | --- |
+| 1 | 배포와 [주문 공개](../../../blank-seoul-admin/doc/notifications/KAKAO_POPBILL_SETUP_AND_OPERATIONS_GUIDE.md#order-release-20261230) | 인증 없는 두 Preview의 주문 API는 401이었다. TEST 임시 구매자로 390px·1280px에서 배송 조회가 한 번만 발생하고 주문 내역으로 이동하는 것을 확인했다. 주문이 없는 경우는 실제 응답, 취소 주문만 있는 경우는 `/api/orders`만 시험 응답으로 바꿨다. 어드민 Preview에서 TEST 임시 작가 3명의 본인 주문·정산 조회, 동시 공개와 다른 작가 접근 차단을 확인했다. 별도 로컬 DB에서 실제 3시간을 기다렸다. 로그인 없이 마감 전 0개, 마감 후 2개, 즉시 재호출 0개가 새로 공개됐다. 취소 접수 주문은 계속 0개였다. |
+| 2 | [구매자 취소](../technical/integration-review.md#cancellation-recovery-20261230)와 [소포별 배송](../technical/integration-review.md#delivery-evidence-20261229) | 취소 기한 조회 실패·처리 중·재확인, 같은 SKU의 다른 주문 행, 부분 환불 후 배송 표시를 검사했다. 실제 Shopify 결제·환불과 실발송은 수행하지 않았다. |
+| 3 | [작가 정산과 본사 지급](../../../blank-seoul-admin/doc/finance_tax/ARTIST_SETTLEMENT_AND_TAX_OPERATIONS_GUIDE.md#settlement-replay-20261230) | TEST에서 검수부터 지급 후 취소까지 19개 상태를 수집하고 롤백했다. 이 결과를 임시 화면에 다시 적용해 다운로드 파일 4개와 지급 기록 1건을 대조했다. 실제 송금과 알림 발송은 없었다. |
+| 4 | [작가 주문·정산 조회와 DB I/O](../../../blank-seoul-admin/doc/performance_optimization/SUPABASE_DISK_IO_OPTIMIZATION_GUIDE.md#reads-20261230) · [홈·작가 탐색](../technical/cache-architecture.md#artists-scale-20261230) | 홈페이지의 TEST 연결 시험은 2회 각각 600/600건이었다. 로컬 모의 최고 부하 마지막 실행에서 19,993/20,000건이 완료됐고 7건은 동시 처리 한도로 시작하지 못했다. 실제 동시 접속자 수와 운영 DB의 장기 디스크 여유는 아직 판정할 수 없다. |
+| 5 | [운영 전환 예행연습](../../../blank-seoul-admin/tests/sql/parcel-cutover.mjs) | 운영에서는 스키마·집계만 읽었다. 로컬 PostgreSQL에서 이전 소포 구조의 중단 조건, 보관 대상 7개, 외래 키와 롤백을 확인했다. 실제 백업 복원과 전환 직전의 재점검은 남아 있다. |
+
+### 배포 로그 확인
+
+각 배포가 준비된 03:02~03:06부터 06:18경까지(KST) 수집한 Vercel 로그를 배포 ID와 요청 ID로 중복 제거했다. 표의 수치는 확보한 요청 범위이며 실제 이용자 수를 뜻하지 않는다.
+
+| 배포 | 요청 | 4xx | 5xx | 확인 내용 |
+| --- | ---: | ---: | ---: | --- |
+| 홈페이지 운영 | 116 | 15 | 0 | 404 11건 중 상품 주소 2개는 현재 앱·공개 자산·메일 소스에 고정 링크가 없었다. 나머지 404는 상품 경로 밖에서 발생했고 403은 4건이었다. |
+| 어드민 운영 | 75 | 0 | 0 | 동기화 예약 38회, 주문 공개 예약 6회 모두 HTTP 200이었다. 예약이 실제 주문을 처리했는지는 이 상태 코드로 판정하지 않는다. |
+| 홈페이지 Preview | 202 | 1 | 0 | 비로그인 주문 조회 401이었다. |
+| 어드민 Preview | 354 | 9 | 1 | 401 두 건과 403 일곱 건은 접근 제한 확인 중 발생했다. [시험 자료의 UUID 오류](../../../blank-seoul-admin/doc/performance_optimization/SUPABASE_DISK_IO_OPTIMIZATION_GUIDE.md#reads-20261230)로 정산 조회가 한 번 실패했다. 잘못된 시험 자료를 제거하고 다시 실행한 뒤 재발하지 않았다. |
+
+### 로컬 변경 검증
+
+| 환경 | 통과한 항목 |
+| --- | --- |
+| 두 저장소 | 각각 `npm run lint` · `npm run typecheck` · `npm run test:unit` · `npm run build`. 홈페이지 186건, 어드민 1,705건 모두 통과했고 건너뛴 단위 테스트는 없다. 빌드는 각 저장소의 TEST 설정만 복사한 별도 폴더에서 실행했다. |
+| TEST 빌드 실행 | 17개 요청을 대조했다. 홈 일반·미리보기·중복 쿼리에서 각각 주 제목 1개, 작가 4명과 상품 링크 1개를 확인했다. 작가 목록과 공개 API에 관리용 계정이 없었다. 본사 미로그인 시 로그인으로 이동했다. 구매자·본사·창고·작가의 주문 및 작가 정산 API는 인증 정보가 없을 때 401, 작가명까지 빠진 주문 요청은 400이었다. |
+| 홈페이지 Chrome | [구매 흐름](../../tests/browser/purchase.mjs) 일반 74건, 카탈로그 12건, 소포 6건, 오픈 전 5건으로 총 97건 통과. 개발 서버와 모의 응답으로 확인했다. 카탈로그 12건은 별도 Webpack 실행에서도 모두 통과했다. |
+| 어드민 Chrome | [작가·본사·창고 화면](../../../blank-seoul-admin/tests/browser/operations.mjs) 11개 실행 단위를 통과했다. 모바일·데스크톱의 주문 공개, 정산 취소·복구, 조회 중단 후 복구, 파일 생성과 TEST 정산 상태 재현을 포함한다. |
+| 어드민 DB·통합 | [SQL 검사](../../../blank-seoul-admin/tests/sql/) 41개와 [문의 전달](../../../blank-seoul-admin/tests/integration/inquiry-delivery.mjs)을 로컬에서 통과했다. [정책 대조](../../../blank-seoul-admin/scripts/test-policy-and-implementation-audit.ts) 116건은 단위 테스트와 겹쳐 합산하지 않는다. |
+
+**배포 범위** · 이 확인 중 수정한 두 프로젝트의 로컬 코드와 새 검사 도구는 위 커밋에 포함되지 않았다. 어드민 12월 30일 SQL 4개는 [TEST 실행 기록](../../../blank-seoul-admin/supabase/sql-execution-log.json)에 남겼다. 01번의 주문 조회는 02번으로 교체됐다. 운영 적용 순서는 [DB 변경 원본](../../../blank-seoul-admin/doc/performance_optimization/SUPABASE_DISK_IO_OPTIMIZATION_GUIDE.md#reads-20261230)에서 확인한다. TEST 임시 인증 사용자와 업무 자료는 정리하고 전후 집계를 대조했다.
+
 <a id="dev-split-20261230"></a>
 
 ## 2026-12-30 · 두 작가의 Shopify DEV 주문 #1044
@@ -603,7 +640,9 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 - 프론트 `ADMIN_API_URL`, `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_STOREFRONT_ACCESS_TOKEN`은 이미 등록된 정식 이름의 대체값이므로 추가할 필요 없다. `UNSUBSCRIBE_ACCEPT_LEGACY`는 운영 기존 메일 호환 정책이므로 임의 false 설정하지 않는다. `STOREFRONT_OFFLINE_CHECK`는 오프라인 빌드 점검용이며 배포에 추가하지 않는다.
 - `NODE_ENV`, `VERCEL`, `VERCEL_ENV`는 일반 앱 누락과 구분한다. 실제 배포에 VERCEL_ENV 키가 있고 Preview에서도 Next.js 프로덕션 빌드가 실행되므로 NODE_ENV를 테스트 DB 판별에 사용하면 안 된다. [Vercel 시스템 변수](https://vercel.com/docs/environment-variables/system-environment-variables)를 참고한다.
 
-### 변수 외에 남은 연결 계약
+### 당시 변수 외에 남은 연결 계약
+
+2026-12-30 현재 [17TRACK 사용과 앱 환경변수는 정리했다](../environment-isolation.md#track17-retirement). 아래의 이전 클라이언트·서명 관련 항목은 조사 당시 기록이다. 현재 [우체국 배송 처리](../../../blank-seoul-admin/doc/EMS_API/EMS_API_GUIDE.md)를 기준으로 본다.
 
 1. **팝빌 콜백 경로:** secret 검증을 강제한 상태에서 공급자 호출이 proxy 인증을 통과하도록 좁게 설계하고 검증해야 한다. 아직 적용하지 않았다.
 2. **메일·배송 공급자:** Resend/17Track/우체국/팝빌 계정 키를 공유하면 테스트 DB라고 해서 외부 발송·등록이 자동 격리되지 않는다. INQUIRY_EMAIL_ENABLED=false는 문의 답변 worker만 끄며 다른 이메일을 끄지 않는다. 현재 공급자별 시험 계정·발송 제한과 callback 대상은 미검증이다.
@@ -673,7 +712,7 @@ Admin과 프론트의 CRON_SECRET은 **같을 필요가 없다**. 같은 환경�
 | `POPBILL_SENDER_PHONE` | 등록 | 등록 | [app/api/test/alimtalk/route.ts:37](../../../blank-seoul-admin/app/api/test/alimtalk/route.ts) |
 | `POPBILL_USER_ID` | 등록 | 등록 | [lib/notifications/popbillKakao.ts:17](../../../blank-seoul-admin/lib/notifications/popbillKakao.ts) |
 | `POPBILL_WEBHOOK_SECRET` | 미등록 | 미등록 | [app/api/tax-invoice/webhook/route.ts:22](../../../blank-seoul-admin/app/api/tax-invoice/webhook/route.ts) |
-| `RESEND_API_KEY` | 등록 | 등록 | [app/api/artist/test-email/route.ts:25](../../../blank-seoul-admin/app/api/artist/test-email/route.ts) |
+| `RESEND_API_KEY` | 등록 | 등록 | 당시 `app/api/artist/test-email/route.ts:25`(이후 제거). 현재 [문의 알림](../../../blank-seoul-admin/lib/inquiries/notificationManager.ts)에서 사용 |
 | `REVALIDATE_SECRET` | 등록 | 등록 | [app/api/artist/profile/route.ts:184](../../../blank-seoul-admin/app/api/artist/profile/route.ts) |
 | `SHIPPER_ADDRESS` | 미등록 | 미등록 | [lib/pipeline/modules/pn-generator/pn-mapper.ts:43](../../../blank-seoul-admin/lib/pipeline/modules/pn-generator/pn-mapper.ts) |
 | `SHIPPER_CITY` | 미등록 | 미등록 | [lib/pipeline/modules/pn-generator/pn-mapper.ts:44](../../../blank-seoul-admin/lib/pipeline/modules/pn-generator/pn-mapper.ts) |

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { groupProductsIntoShelves } from '../../lib/config/collections.ts';
+import type { ShelfProduct } from '../../lib/shopify/types.ts';
 import { groupStudios, type ArtistAccount } from '../../lib/artists.ts';
 import { directoryHref, directoryPage, otherMakers, spotlightPage } from '../../lib/artist-pages.ts';
 import { companionQuery, createCompanionLoader } from '../../lib/cart/companions.ts';
@@ -110,6 +112,21 @@ test('list cards and home shelf avoid product detail fields but retain destinati
   assert.match(GET_SHELF_PRODUCTS, /variants\(first: 1\)/);
   assert.match(GET_SHELF_PRODUCTS, /vendor/);
   assert.match(GET_SHELF_PRODUCTS, /sortKey: CREATED_AT, reverse: true/);
+});
+
+test('shelves preserve market currency and do not advertise missing prices as zero', () => {
+  function product(id: string, amount?: string): ShelfProduct {
+    return {
+      id, handle: id, title: 'Cotton Pouch', productType: 'Bags & Pouches',
+      images: {edges: []}, tags: [], vendor: 'Shop', availableForSale: true,
+      variants: { edges: amount === undefined ? [] : [{ node: {
+        id, title: 'Blue', availableForSale: true, price: { currencyCode: 'EUR', amount },
+      } }] },
+    };
+  }
+  const [shelf] = groupProductsIntoShelves([product('1', '39.9'),product('2'),product('3','nan')]);
+  assert.deepEqual(shelf.items.map(item => item.price), ['EUR 39.90', null, null]);
+  assert.deepEqual(shelf.items.map(item => item.id), ['1', '2', '3']);
 });
 
 const ok = { success: true, companions: [], artistsToFollow: [] };

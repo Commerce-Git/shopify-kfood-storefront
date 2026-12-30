@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as ownership from '../../lib/security/orderOwnership.ts';
-import { canShowShipping } from '../../lib/orders/orderStatus.ts';
+import { canShowShipping, canReorder, orderStatus } from '../../lib/orders/orderStatus.ts';
 
 // Actual handlers with explicit dependencies; no SDK, credentials or network escapes.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Heterogeneous route exports in the VM harness.
@@ -349,4 +349,75 @@ test('the cancellation route verifies transactions before notifying or approving
     assert.equal(calls.includes('coupon'), false);
     if (!confirmed) assert.equal(result.status, 'review_required');
   }
+});
+
+test('window reads skip cancelled orders, dedupe IDs, and keep unresolved refunds in scope', async () => {
+  const calls: string[][] = [];
+  const { getCancellationWindows } = load('lib/orders/cancellationWindows.ts', {
+    '@/lib/supabase/admin': { supabaseAdmin: { rpc: async (name: string, { p_orders }: { p_orders: { id: string }[] }) => {
+      assert.equal(name, 'order_window_states');
+      const ids = p_orders.map(order => order.id);
+      calls.push(ids);
+      return { data: ids.map(id => ({ shopify_id: id, cancel_pending: id === '101', cancel_until: null })) };
+    } } },
+  });
+  const purchase = { processedAt: '2026-12-28T15:01:00Z' };
+  const closed = { id: 'closed', ...purchase, cancelledAt: '2026-12-28T15:02:00Z' };
+  assert.equal((await getCancellationWindows([closed])).size, 0);
+  const windows = await getCancellationWindows([
+    closed, { id: 'missing', processedAt: 'invalid' }, { id: '1', ...purchase },
+    ...Array.from({ length: 100 }, (_, i) => ({ id: String(i+1), ...purchase })),
+    { id: '101', ...purchase, financialStatus: 'REFUNDED' },
+  ]);
+  assert.deepEqual(calls.map(ids => ids.length), [100, 1]);
+  assert.equal(windows.size, 101);
+  const pending = { cancelledAt: null, fulfillmentStatus: 'UNFULFILLED', financialStatus: 'REFUNDED',
+    cancellationPending: windows.get('101').cancel_pending };
+  assert.equal(orderStatus(pending), 'Cancellation pending');
+  assert.equal(canReorder(pending), false);
+  assert.equal(canReorder({ ...pending, cancelledAt: closed.cancelledAt }), true);
+});
+
+test('invalid cancellation evidence leaves order history readable, blocks payment and never reports success', async () => {
+  const id = 'gid://shopify/Order/1';
+  const row = { shopify_id: id, cancel_pending: false, cancel_until: '2026-12-30T01:00:00Z' };
+  for (const response of [
+    { data: null }, { data: [] }, { data: [row, row] },
+    { data: [{ ...row, cancel_pending: 'false' }] }, { data: [{ ...row, cancel_until: 'unknown' }] },
+    { data: [{ ...row, shopify_id: 'unrelated' }] }, { error: { message: 'internal details' } },
+  ]) {
+    const { deps, calls } = fixture(buyer);
+    deps['@/lib/orders/cancellationWindows'] = load('lib/orders/cancellationWindows.ts', {
+      '@/lib/supabase/admin': { supabaseAdmin: { rpc: async () => response } },
+    });
+    deps['@/lib/shopify/admin'] = {
+      ...deps['@/lib/shopify/admin'] as object,
+      getOrdersByEmail: async () => [{ id, lineItems: { edges: [] }, processedAt: '2026-01-01',
+        fulfillmentStatus: 'UNFULFILLED', financialStatus: 'PAID', cancelledAt: null }],
+    };
+    const orders = await load('app/api/orders/route.ts', deps).GET();
+    assert.equal(orders.status, 200);
+    const [order] = (await orders.json()).orders;
+    assert.equal(order.cancelUntil, null);
+    assert.equal(order.cancellationPending, undefined);
+    assert.equal(order.cancellationCheckUnavailable, true);
+    const cancel = await load('app/api/cancel-order/route.ts', deps).POST(post({ shopify_order_id: id }));
+    assert.equal(cancel.status, 503);
+    assert.doesNotMatch(await cancel.text(), /internal details/);
+    assert.ok(!calls.includes('insert') && !calls.includes('cancel-refund'));
+  }
+});
+
+test('closed deadlines and invalid cancellation payloads are rejected before creating a claim', async () => {
+  const { deps, calls } = fixture(buyer);
+  const id = 'gid://shopify/Order/1';
+  deps['@/lib/orders/cancellationWindows'] = { getCancellationWindows: async () =>
+    new Map([[id, { cancel_pending: false, cancel_until: null }]]) };
+  const api = load('app/api/cancel-order/route.ts', deps);
+  for (const body of [null, {}, { shopify_order_id: id, reason: {} }]) {
+    assert.equal((await api.POST(post(body))).status, 400);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal((await api.POST(post({ shopify_order_id: id }))).status, 403);
+  assert.deepEqual(calls, ['ownership-read']);
 });
